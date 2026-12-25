@@ -1,0 +1,27 @@
+//! What each operating system does its own way. Places are in the units the
+//! desktop itself uses: points on macOS, pixels on Windows.
+
+/// What the mouse and the system are up to, besides where the pointer is.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Signals {
+    /// Left, right, middle.
+    pub buttons: [bool; 3],
+    /// Signed scroll wheel delta in web-like pixels since the last read:
+    /// positive scrolls down the page (forward roll), negative scrolls up (backward roll).
+    pub scroll: f32,
+    pub loading: bool,
+    pub volume: bool,
+}
+
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+pub use macos::*;
+
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub use windows::*;
+
+#[cfg(not(any(windows, target_os = "macos")))]
+compile_error!("the cat lives on Windows and macOS only");

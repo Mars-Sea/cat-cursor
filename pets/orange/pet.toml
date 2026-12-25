@@ -1,0 +1,12 @@
+format = 1
+name = "橘猫"
+description = "Orange tabby with cream eyes."
+
+[colors]
+fur = "#EE8E35"
+line = "#B4520F"
+stripe = "#C55F14"
+eye = "#FFF3D6"
+lid = "#4A1F06"
+pupil = "#1D0D04"
+mouth = "#6B1420"

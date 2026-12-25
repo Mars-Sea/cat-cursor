@@ -1,0 +1,155 @@
+# Cat Cursor
+
+一只代替鼠标箭头的小猫，支持 Windows 10/11 和 macOS。目前是原型。
+
+- 内置黑猫和橘猫，大小可调；也可以安装自己做的宠物（见下）。
+- 只代替箭头。文本、手形、缩放等光标保持系统原样。
+- 小圆点标出准确的点击位置，猫站在它旁边，不会挡住它。
+- 退出或崩溃后，系统箭头会自动恢复。
+
+## 动作
+
+| 你做的事 | 猫的反应 |
+|---|---|
+| 移动鼠标 | 走或跑过去 |
+| 左键、右键 | 伸左爪、右爪 |
+| 中键 | 两只爪子一起拍 |
+| 按住左键拖动 | 伸懒腰 |
+| 滚轮 | 团成球打滚 |
+| 轻轻摇晃鼠标 | 呼噜，冒爱心 |
+| 用力摇晃鼠标 | 转晕摔倒 |
+| 调音量 | 叫一声 MEOW（没有声音）。Windows 上只认键盘音量键 |
+| 等待加载 | 坐下，额头上转圈。Windows 看忙碌光标，macOS 看正在启动的应用 |
+| 不动 6、13、40 秒 | 坐下、趴下、睡觉 |
+| 坐着待一会儿 | 偶尔侧过身伸个懒腰 |
+| 左右快滑 | 回右下角的猫窝睡觉，再滑或点一下醒来 |
+
+每个关节都挂在一根弹簧上，姿势之间是弹过去的，不是切换的。走路和奔跑是真实的步态，脚下有各自的影子。
+
+装了自己的宠物后，上表中的点击、摇晃、调音量、闲着时的反应以及走路/奔跑的附加动作，都可以由宠物里的 `[[actions]]` 改写；休息快慢和姿势也能调。滚轮、拖动、加载和猫窝是内置的，只能用 `[poses]` 微调姿势。
+
+## 宠物
+
+宠物是一个文件夹，里面只有数据，没有代码。支持两种：
+
+- **骨骼包**：一个 `pet.toml`。适合四足动物，用参数描述外形、耳朵、尾巴、配色、花纹、立体部件、习惯和休息姿势，用关键帧写任意自定义动作。内置黑猫和橘猫也是这种格式。
+- **精灵图包**：一个 `pet.json` 加一张透明底的精灵图。和 Codex 自定义宠物是同一种格式，`~/.codex/pets/` 里的文件夹可以直接装。动作是固定的 9 行（或 11 行带 16 个朝向）：站立、左右走/跑、挥手、跳、失败、等待、滚动、检查；点击、摇晃、滚轮、加载等会映射到这些状态。
+
+装好的宠物放在：
+
+- macOS：`~/Library/Application Support/Cat Cursor/pets/`
+- Windows：`%APPDATA%\Cat Cursor\pets\`
+
+每个子文件夹的名字就是宠物 id（小写英文和连字符，例如 `red-panda`），新建、修改或删除文件夹后，正在运行的程序一秒内就会认出来。有问题的宠物在菜单里显示为「id（格式有误）」且不能选；正在用的宠物被改坏时，会继续用上一个能读的版本。程序启动时如果设置里的宠物不见了，会退回黑猫。
+
+托盘图标的「宠物」菜单里可以切换宠物、打开宠物文件夹、复制 AI 提示词、导出 AI 技能。
+
+`examples/pets/` 有两只完整的示例宠物：`shiba`（柴犬）和 `rabbit`（兔子）。试一下：
+
+```sh
+./target/release/cat-cursor --check examples/pets/shiba
+./target/release/cat-cursor --preview examples/pets/shiba target/shiba.png
+./target/release/cat-cursor --install examples/pets/shiba
+```
+
+完整的格式文档见 `skills/cat-cursor-pet/SKILL.md`：每个字段的范围、坐标系、通道正方向、关键帧写法、动作配方、精灵图规格和预览检查清单都在里面。它同时也是下面给 AI 用的提示词。
+
+## 用 AI 做宠物
+
+程序里带一份完整的提示词。它教 AI 先问清想要什么，再写宠物、跑检查、生成预览图并自己看图修改，最后安装；没有命令权限时也能只输出一份完整的 `pet.toml` 让用户手动放进去。
+
+三种用法：
+
+1. **粘贴到任意 AI 对话**：托盘图标 → 宠物 → 复制 AI 提示词，粘贴进去，再说想要什么宠物、什么颜色、点击和抚摸时各做什么动作。
+2. **装成 AI 技能**：托盘图标 → 宠物 → 导出 AI 技能，会把 `SKILL.md` 写到 `~/Library/Application Support/Cat Cursor/skill/cat-cursor-pet/`（Windows 是 `%APPDATA%\Cat Cursor\skill\cat-cursor-pet\`）并打开上一层 `skill` 文件夹，把它复制或链接到代理的技能目录即可；也可以直接安装到指定目录：
+
+   ```sh
+   ./target/release/cat-cursor --install-skill ~/.claude/skills
+   ./target/release/cat-cursor --install-skill ~/.codex/skills
+   ```
+
+   导出的技能里写好了本机程序的路径，AI 可以直接调用 `--check`、`--preview`、`--install`，看着预览图迭代。程序移动位置后重新导出一次即可。
+3. **打印全文**：`./target/release/cat-cursor --skill > prompt.md`。
+
+## 命令行
+
+托盘图标里可以换宠物、调大小、隐藏小猫、回猫窝、切换模式或退出。`Ctrl+Alt+C`（macOS 是 `⌃⌥C`）显示或隐藏小猫。
+
+在菜单里选的设置会保存到 `%APPDATA%\Cat Cursor\settings.txt`（macOS 是 `~/Library/Application Support/Cat Cursor/settings.txt`）。命令行选项只影响这一次运行：
+
+| 选项 | 作用 |
+|---|---|
+| `--size N` | 大小，百分比，40 到 300 |
+| `--cat PET` | 用哪只宠物：`black`、`orange` 或已安装宠物的 id |
+| `--follow` | 保留箭头，猫跟在后面 |
+| `--demo` | 猫跟随模拟的指针，不影响真实光标，退出时报告帧间隔 |
+| `--seconds N` | N 秒后自动退出 |
+
+下面这些不显示宠物，做完就退出。`PET` 可以是内置或已安装宠物的 id，也可以是文件夹路径：
+
+| 选项 | 作用 |
+|---|---|
+| `--pets` | 列出内置和已安装的宠物，坏掉的会标出来 |
+| `--check PET` | 检查宠物；写错的字段名、颜色格式或 TOML 语法直接指出位置，其余取值问题一次列全 |
+| `--preview PET OUT.png [ACTION]` | 把宠物画成一张总览图，或单独画某个动作的过程（触发名，或它在文件里的序号，从 1 数起） |
+| `--install PET` | 检查后复制到 pets 文件夹，已有同名宠物则更新 |
+| `--install-skill FOLDER` | 把 AI 技能写到 `FOLDER/cat-cursor-pet/SKILL.md` |
+| `--skill` | 打印 AI 提示词/技能全文 |
+| `--help`、`--version` | 用法和版本 |
+
+## 代码结构
+
+| 文件 | 内容 |
+|---|---|
+| `src/cat.rs` | 行为：跟随、休息、反应和宠物自定义动作的调度，与系统无关 |
+| `src/pose.rs` | 骨骼、弹簧、姿势、步态和内置动作的关键帧 |
+| `src/pet.rs` | 宠物文件格式（`pet.toml`、`pet.json`）、校验和打开 |
+| `src/sprite.rs` | 精灵图包的解码、帧播放和状态映射 |
+| `src/figure.rs`、`src/figure.wgsl` | 把骨骼画成宠物：躯干、四肢、头、耳朵、尾巴、花纹、部件和表情；与具体配色无关 |
+| `src/preview.rs` | 把宠物画成多姿势预览图，供 `--preview` 和示例工具共用 |
+| `src/render.rs` | 用 wgpu 绘制（Metal、Direct3D 12） |
+| `src/platform/` | 各系统的窗口、鼠标、光标、打开文件夹和剪贴板 |
+| `src/app.rs`、`src/tray.rs`、`src/settings.rs` | 主循环、托盘和快捷键、设置 |
+| `src/pets.rs`、`src/skill.rs`、`src/cli.rs` | 宠物库和热更新、内嵌的 AI 技能、命令行工具 |
+| `skills/cat-cursor-pet/SKILL.md` | 给 AI 的提示词/技能，也是宠物格式的完整说明 |
+| `pets/black/pet.toml`、`pets/orange/pet.toml` | 内置猫，用和插件完全相同的格式写成 |
+| `examples/pets/` | 示例宠物（柴犬、兔子） |
+
+## 检查与打包
+
+```sh
+cargo test
+cargo clippy --all-targets
+cargo run --example sheet -- target/sheet.png [PET] [first row] [rows] [unit]  # 所有动作逐帧画到一张图里
+cargo run --example sheet -- --tray target/tray.png [pets...]                 # 托盘图标
+cargo run --example sheet -- --nest target/nest.png                           # 猫窝
+./scripts/package.sh                                                          # 同时打包 macOS 和 Windows 到 dist/
+```
+
+打包产物位于 `dist/`：
+- `dist/Cat Cursor.app`（macOS 双击运行的菜单栏应用）
+- `dist/cat-cursor-macos`（macOS 命令行可执行文件）
+- `dist/cat-cursor.exe`（Windows 64 位可执行文件，自动优先用本机 `mingw-w64`，未安装时自动通过 Docker/OrbStack 容器交叉编译并缓存）
+
+## Windows 验证清单
+
+透明显示和退出后恢复箭头已在 Windows 11 上确认过。下面这些还没有：
+
+1. 弹出通知时，把鼠标移到通知上：箭头恢复，离开后变回小圆点。
+2. 通知只盖住猫、没有盖住鼠标时：小圆点仍然可见。
+3. 托盘菜单里换大小、换宠物：立即生效，重启后还在；「宠物」菜单里新建的宠物能出现，坏掉的显示「（格式有误）」且不能选。
+4. 「打开宠物文件夹」能打开 `%APPDATA%\Cat Cursor\pets`；「复制 AI 提示词」粘贴出来是完整中文提示词；「导出 AI 技能」能打开导出的目录。
+5. `cat-cursor.exe --pets`、`--check`、`--preview`、`--install` 在命令行里输出正常（含从资源管理器双击后弹出的控制台窗口）。
+6. 精灵图包（如 Codex 宠物）在 Windows 上缩放和帧播放正常。
+7. 滚轮、右键、拖动、摇晃和音量键：猫有对应的动作，鼠标不卡顿。
+8. 在任务管理器里结束主进程：箭头恢复。如果没有恢复，再启动并正常退出一次即可。
+9. 在缩放比例不同的两块屏幕之间移动：猫和小圆点的大小、位置正确。
+10. 睡眠唤醒、锁屏和解锁之后：猫仍然正常。
+
+猫不能显示在系统通知上面：Windows 把通知放在普通程序够不到的一层。要做到这一点，程序需要签名、安装到 Program Files，并申请 UIAccess 权限。
+
+## 外观与来源
+
+猫的样子和动作参照 [cat-cursor-xi.vercel.app](https://cat-cursor-xi.vercel.app/) 和 [brocketdesign/cat-cursor](https://github.com/brocketdesign/cat-cursor) 的做法重新实现：关节弹簧、挤压拉伸、逐个关键帧设计的动作、边走边追上指针再回头看向用户。代码、颜色、形状都是自己写的，没有复制它们的代码、图片或声音。
+
+两个来源都没有写明许可证。自己用没有问题；公开或商用之前，建议先取得原作者同意，或者把外观换成自己的设计。

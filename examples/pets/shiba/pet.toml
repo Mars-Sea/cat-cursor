@@ -1,0 +1,169 @@
+format = 1
+name = "柴犬"
+author = "Cat Cursor"
+description = "A cheerful shiba with a curly tail who barks, spins and begs."
+voice = "WOOF!"
+
+[colors]
+fur = "#DE8F43"
+line = "#8A4B1C"
+eye = "#2B1710"
+pupil = "#0F0806"
+lid = "#4A2512"
+mouth = "#7A1F2B"
+ear_inner = "#F6D9BC"
+paws = "#FBEEDC"
+tail_tip = "#FBEEDC"
+
+[shape]
+head_width = 1.02
+head_height = 1.03
+chest = 1.1
+leg_width = 1.12
+
+[ears]
+shape = "pointed"
+length = 0.62
+width = 0.95
+
+[tail]
+length = 0.8
+radius = [4.6, 5.4, 4.0]
+
+[eyes]
+size = 0.72
+spread = 0.98
+up = 3
+
+[mouth]
+size = 1.0
+forward = 7.5
+up = -1.5
+
+[habits]
+sit_after = 6
+lie_after = 14
+sleep_after = 40
+
+[poses.stand]
+tail_lift = 40
+tail_curl_up = 110
+
+[poses.sit]
+tail_curl_side = -40
+
+# The muzzle, and the nose on it.
+[[parts]]
+on = "head"
+from = [0, -6.5, 11]
+to = [0, -6.2, 17]
+radius = 7.2
+radius_to = 5.2
+color = "#FBEEDC"
+
+[[parts]]
+on = "head"
+from = [-1.2, -2.6, 21.6]
+to = [1.2, -2.6, 21.6]
+radius = 2.0
+color = "#2A1A14"
+
+# Cream cheeks, brows and belly.
+[[marks]]
+on = "head"
+shape = "oval"
+at = [46, -24]
+size = [8, 6.5]
+color = "#FBEEDC"
+mirror = true
+
+[[marks]]
+on = "head"
+shape = "oval"
+at = [19, 36]
+size = [2.6, 1.8]
+color = "#FBEEDC"
+mirror = true
+
+[[marks]]
+on = "body"
+shape = "oval"
+at = [1.35, 180]
+size = [13, 12]
+color = "#FBEEDC"
+
+[[marks]]
+on = "body"
+shape = "oval"
+at = [0.5, 180]
+size = [17, 9]
+color = "#FBEEDC"
+
+# Shakes its paw, high.
+[[actions]]
+on = "left_click"
+seconds = 0.8
+
+[actions.tracks]
+reach_left = [[0, 0], [0.3, 1, "hit"], [0.6, 0.9], [1, 0]]
+head_roll = [[0, 0], [0.3, 12], [0.7, 10], [1, 0]]
+tail_side = [[0, 0], [0.2, 30], [0.4, -30], [0.6, 30], [0.8, -30], [1, 0]]
+
+# Barks with its whole body.
+[[actions]]
+on = "right_click"
+seconds = 0.9
+say = "WOOF!"
+
+[actions.tracks]
+mouth = [[0, 0], [0.12, 1], [0.28, 0.1], [0.45, 1], [0.7, 0.1], [1, 0]]
+chest_y = [[0, 0], [0.12, 4], [0.28, -2], [0.45, 5], [0.7, 0], [1, 0]]
+head_y = [[0, 0], [0.12, 5], [0.28, -2], [0.45, 6], [0.7, 0], [1, 0]]
+head_pitch = [[0, 0], [0.12, -18], [0.28, 4], [0.45, -20], [0.7, 0], [1, 0]]
+
+# Chases its tail when somebody pets it.
+[[actions]]
+on = "shake"
+seconds = 1.8
+effect = "hearts"
+
+[actions.tracks]
+turn = [[0, 0], [0.15, -25], [0.9, 1080], [1, 1080]]
+head_yaw = [[0, 0], [0.2, -45], [0.85, -45], [1, 0]]
+jump = [[0, 0], [0.25, 5], [0.35, 0], [0.5, 5], [0.6, 0], [0.75, 5], [0.85, 0], [1, 0]]
+squash = [[0, 0], [0.12, -0.1], [0.3, 0.05], [0.92, -0.12], [1, 0]]
+
+# Begs, sitting up on its haunches.
+[[actions]]
+on = "sitting"
+seconds = 3.0
+every = [8, 20]
+
+[actions.tracks]
+chest_y = [[0, 0], [0.2, 7], [0.8, 7], [1, 0]]
+head_y = [[0, 0], [0.2, 9], [0.8, 9], [1, 0]]
+head_roll = [[0, 0], [0.25, 14], [0.5, 14], [0.6, -14], [0.8, -14], [1, 0]]
+front_left_y = [[0, 0], [0.2, 24], [0.35, 20], [0.5, 25], [0.65, 20], [0.8, 24], [1, 0]]
+front_right_y = [[0, 0], [0.2, 24], [0.35, 26], [0.5, 20], [0.65, 25], [0.8, 24], [1, 0]]
+front_left_z = [[0, 0], [0.2, 4], [0.8, 4], [1, 0]]
+front_right_z = [[0, 0], [0.2, 4], [0.8, 4], [1, 0]]
+ear_back = [[0, 0], [0.2, 18], [0.8, 18], [1, 0]]
+eye_open = [[0, 0], [0.2, 0.15], [0.8, 0.15], [1, 0]]
+
+# Wags its tail while it waits.
+[[actions]]
+on = "standing"
+seconds = 1.4
+every = [1.5, 4]
+
+[actions.tracks]
+tail_side = [[0, 0], [0.12, 35], [0.25, -35], [0.38, 35], [0.5, -35], [0.62, 35], [0.75, -35], [0.88, 25], [1, 0]]
+hips_x = [[0, 0], [0.12, 1.5], [0.25, -1.5], [0.38, 1.5], [0.5, -1.5], [0.62, 1.5], [0.75, -1.5], [0.88, 1], [1, 0]]
+
+# Runs with its tongue out.
+[[actions]]
+on = "run"
+
+[actions.tracks]
+mouth = [[0, 0.7], [0.5, 0.9], [1, 0.7]]
+ear_back = [[0, 20], [0.5, 32], [1, 20]]

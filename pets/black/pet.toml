@@ -1,0 +1,10 @@
+format = 1
+name = "黑猫"
+description = "Velvet black cat with hollow golden eyes."
+
+[colors]
+fur = "#050506"
+line = "#444446"
+eye = "#EAB73C"
+lid = "#EAB73C"
+mouth = "#A32A38"
