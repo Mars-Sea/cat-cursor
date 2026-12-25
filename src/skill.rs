@@ -8,6 +8,7 @@ use std::{
 
 const NAME: &str = "cat-cursor-pet";
 const TEXT: &str = include_str!("../skills/cat-cursor-pet/SKILL.md");
+const OPENAI_YAML: &str = include_str!("../skills/cat-cursor-pet/agents/openai.yaml");
 /// The line of it that says where this program is.
 const PLACE: &str = "程序位置：";
 
@@ -32,8 +33,10 @@ fn placed(program: Option<&Path>) -> String {
 /// Puts the skill into a folder of skills, and returns where it is.
 pub fn install(folder: &Path) -> io::Result<PathBuf> {
     let to = folder.join(NAME);
-    fs::create_dir_all(&to)?;
+    let agents = to.join("agents");
+    fs::create_dir_all(&agents)?;
     fs::write(to.join("SKILL.md"), text())?;
+    fs::write(agents.join("openai.yaml"), OPENAI_YAML)?;
     Ok(to)
 }
 
@@ -61,8 +64,10 @@ mod tests {
         let text = TEXT.replace("\r\n", "\n");
         let head = text.strip_prefix("---\n").and_then(|t| t.split("\n---\n").next()).expect("it starts with a head");
         assert!(head.lines().any(|l| l == format!("name: {NAME}")));
+        assert!(head.lines().any(|l| l == "disable-model-invocation: true"));
         let about = head.lines().find_map(|l| l.strip_prefix("description: ")).expect("it says what it is for");
         assert!(about.chars().count() < 1024 && !about.contains(": "), "it would not be read as plain YAML");
+        assert!(OPENAI_YAML.lines().any(|l| l.trim() == "allow_implicit_invocation: false"));
     }
 
     #[test]

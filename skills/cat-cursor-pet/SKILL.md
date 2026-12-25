@@ -1,6 +1,7 @@
 ---
 name: cat-cursor-pet
-description: 为桌面宠物程序 Cat Cursor 制作或修改宠物，包括外形、花纹、习惯、姿势和自定义动作，并检查、预览、安装。当用户想要新的光标宠物、想让宠物学会新动作、想改 pet.toml、或想把 Codex 宠物精灵图装进 Cat Cursor 时使用。Use when the user wants to create, edit, animate, preview or install a pet for Cat Cursor.
+description: 为桌面宠物程序 Cat Cursor 制作或修改宠物，包括外形、花纹、习惯、姿势和自定义动作，并检查、预览、安装。仅在用户手动显式调用本技能时触发，不要自动触发。Manual invocation only; do not auto-trigger.
+disable-model-invocation: true
 ---
 
 # 给 Cat Cursor 做宠物
