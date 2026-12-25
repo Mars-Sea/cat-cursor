@@ -44,6 +44,13 @@ up = 1
 gait = "hop"
 sleep_after = 35
 
+[nest]
+style = "grass"
+outer = "#76B35D"
+inner = "#B5DC8A"
+accent = "#F291A3"
+badge = "flower"
+
 [poses.stand]
 tail_lift = -10
 

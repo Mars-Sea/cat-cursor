@@ -91,7 +91,7 @@ impl Tray {
         let shortcut = if cfg!(target_os = "macos") { "⌃⌥C" } else { "Ctrl+Alt+C" };
         let show = CheckMenuItem::new(format!("显示小猫（{shortcut}）"), true, true, None);
         let replace = CheckMenuItem::new("用小圆点代替箭头", true, settings.replace, None);
-        let nest = CheckMenuItem::new("回猫窝休息（左右快滑）", true, false, None);
+        let nest = CheckMenuItem::new("回窝休息（左右快滑）", true, false, None);
         let sizes = Choice::new(SIZES.map(|size| (size, format!("{size}%"))), settings.size);
         let pets = pet_items(pets, &settings.pet);
         let pets_menu = pets.menu("宠物")?;

@@ -23,8 +23,8 @@ an installed pet:
 
   --pets                         list the pets there are
   --check PET                    say what is wrong with it
-  --preview PET OUT.png [ACTION] draw it in all its poses, or in the course of
-                                 one action, by its trigger or number
+  --preview PET OUT.png [ACTION] draw it in all its poses, its nest ('nest'), or
+                                 one action by its trigger or number
   --install PET                  check it, and copy it to the pets folder
   --install-skill FOLDER         put the skill for making pets with an AI there
   --skill                        print that skill, to paste it somewhere";
@@ -67,10 +67,14 @@ fn action(pet: &Pet, text: &str) -> Result<usize, String> {
 
 fn draw(pet: &str, out: &str, only: Option<&str>) -> Result<String, String> {
     let pet = open(pet)?;
-    let only = only.map(|text| action(&pet, text)).transpose()?;
-    let mut lines = vec![about(&pet)];
     let (mut renderer, _) = Renderer::new(None).map_err(|e| e.to_string())?;
-    let preview = preview::preview(&mut renderer, &pet, only).map_err(|e| e.to_string())?;
+    let preview = if only == Some("nest") {
+        preview::preview_nest(&mut renderer, &pet).map_err(|e| e.to_string())?
+    } else {
+        let only = only.map(|text| action(&pet, text)).transpose()?;
+        preview::preview(&mut renderer, &pet, only).map_err(|e| e.to_string())?
+    };
+    let mut lines = vec![about(&pet)];
     preview.sheet.save(Path::new(out)).map_err(|e| format!("cannot write to {out}: {e}"))?;
     lines.extend(preview.legend);
     lines.extend(preview.warnings.into_iter().map(|w| format!("warning: {w}")));

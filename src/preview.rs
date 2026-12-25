@@ -127,16 +127,39 @@ impl Actor {
         actor.wait(if trigger == Trigger::Sleeping { 5.0 } else { 2.5 });
         actor
     }
+    /// One curled up asleep inside its corner nest.
+    pub fn in_nest(manner: &Arc<Manner>) -> Self {
+        let mut actor = Self::new(manner);
+        actor.cat = Cat::new(vec2(-200.0, -100.0));
+        actor.cat.set_manner(manner.clone());
+        actor.input.pointer = vec2(-200.0, -100.0);
+        actor.cat.go_to_nest(Vec2::ZERO);
+        actor.wait(3.0);
+        actor
+    }
+}
+
+enum Content {
+    Pet(Actor),
+    Nest,
+    PetInNest(Actor),
 }
 
 /// A picture of a pet, and what it is of.
 struct Tile {
     label: String,
-    actor: Actor,
+    content: Content,
 }
 
 fn tile(label: &str, actor: Actor) -> Tile {
-    Tile { label: label.to_uppercase().replace('_', " "), actor }
+    Tile { label: label.to_uppercase().replace('_', " "), content: Content::Pet(actor) }
+}
+
+fn nest_tile(label: &str, actor: Option<Actor>) -> Tile {
+    Tile {
+        label: label.to_uppercase().replace('_', " "),
+        content: actor.map_or(Content::Nest, Content::PetInNest),
+    }
 }
 
 /// The pet doing its action number `index`, in `count` moments of it.
@@ -210,6 +233,8 @@ fn overview(manner: &Arc<Manner>) -> (Vec<Tile>, Vec<Vec<Tile>>) {
                 actor.go(0.0, 125.0, 0.5);
                 actor
             }),
+            nest_tile("nest", None),
+            nest_tile("in nest", Some(Actor::in_nest(manner))),
         ],
     ];
     rows.extend((0..manner.actions.len()).map(|i| moments(manner, i, 8)));
@@ -235,17 +260,39 @@ fn draw(renderer: &mut Renderer, pet: &Pet, rows: Vec<Vec<Tile>>, columns: &[u32
         let side = WIDTH / columns;
         let unit = side as f32 / (HALF_SIZE * 2.0);
         let mut last = "";
-        for (x, Tile { label, actor }) in row.iter().enumerate() {
-            let image = renderer.image(&pet.figure(&actor.cat, &actor.player), ANCHOR * unit, unit, side)?;
+        for (x, Tile { label, content }) in row.iter().enumerate() {
             if !label.is_empty() {
                 last = label;
+            }
+            let cut_off = match content {
+                Content::Pet(actor) => {
+                    let image = renderer.image(&pet.figure(&actor.cat, &actor.player), ANCHOR * unit, unit, side)?;
+                    let cut = is_cut_off(&image, side);
+                    sheet.put(x as u32 * side, y, side, &image);
+                    cut
+                }
+                Content::Nest => {
+                    let bed = renderer.image(&pet.nest_figure(1.0), ANCHOR * unit, unit, side)?;
+                    let cut = is_cut_off(&bed, side);
+                    sheet.put(x as u32 * side, y, side, &bed);
+                    cut
+                }
+                Content::PetInNest(actor) => {
+                    let bed = renderer.image(&pet.nest_figure(1.0), ANCHOR * unit, unit, side)?;
+                    let image = renderer.image(&pet.figure(&actor.cat, &actor.player), ANCHOR * unit, unit, side)?;
+                    let cut = is_cut_off(&bed, side) || is_cut_off(&image, side);
+                    sheet.put(x as u32 * side, y, side, &bed);
+                    sheet.put(x as u32 * side, y, side, &image);
+                    cut
+                }
+            };
+            if !label.is_empty() {
                 let text = renderer.image(&Figure::text(label), vec2(8.0, 12.0), 1.7, side)?;
                 sheet.put(x as u32 * side, y, side, &text);
             }
-            if is_cut_off(&image, side) {
+            if cut_off {
                 warnings.push(format!("row {}, picture {} ({last}) is cut off at its edge", n + 1, x + 1));
             }
-            sheet.put(x as u32 * side, y, side, &image);
         }
         let names: Vec<&str> = row.iter().map(|t| t.label.as_str()).filter(|l| !l.is_empty()).collect();
         legend.push(format!("row {}: {}", n + 1, names.join(", ").to_lowercase()));
@@ -265,6 +312,12 @@ pub fn preview(renderer: &mut Renderer, pet: &Pet, action: Option<usize>) -> Res
     let (large, small) = overview(&pet.manner);
     let columns: Vec<u32> = std::iter::once(4).chain(small.iter().map(|_| 8)).collect();
     draw(renderer, pet, std::iter::once(large).chain(small).collect(), &columns)
+}
+
+/// Close-up of `pet`'s nest, empty and with the pet curled asleep inside it.
+pub fn preview_nest(renderer: &mut Renderer, pet: &Pet) -> Result<Preview, Error> {
+    let row = vec![nest_tile("nest", None), nest_tile("in nest", Some(Actor::in_nest(&pet.manner)))];
+    draw(renderer, pet, vec![row], &[2])
 }
 
 #[cfg(test)]

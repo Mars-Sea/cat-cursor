@@ -22,11 +22,11 @@
 | 等待加载 | 坐下，额头上转圈。Windows 看忙碌光标，macOS 看正在启动的应用 |
 | 不动 6、13、40 秒 | 坐下、趴下、睡觉 |
 | 坐着待一会儿 | 偶尔侧过身伸个懒腰 |
-| 左右快滑 | 回右下角的猫窝睡觉，再滑或点一下醒来 |
+| 左右快滑 | 回右下角的专属窝睡觉，再滑或点一下醒来 |
 
 每个关节都挂在一根弹簧上，姿势之间是弹过去的，不是切换的。走路和奔跑是真实的步态，脚下有各自的影子。
 
-装了自己的宠物后，上表中的点击、摇晃、调音量、闲着时的反应以及走路/奔跑的附加动作，都可以由宠物里的 `[[actions]]` 改写；休息快慢和姿势也能调。滚轮、拖动、加载和猫窝是内置的，只能用 `[poses]` 微调姿势。
+装了自己的宠物后，上表中的点击、摇晃、调音量、闲着时的反应以及走路/奔跑的附加动作，都可以由宠物里的 `[[actions]]` 改写；休息快慢、姿势和回窝时的专属窝（`[nest]`）也都可以按宠物单独定制。滚轮、拖动和加载是内置的，可以用 `[poses]` 微调姿势。
 
 ## 宠物
 
@@ -73,7 +73,7 @@
 
 ## 命令行
 
-托盘图标里可以换宠物、调大小、隐藏小猫、回猫窝、切换模式或退出。`Ctrl+Alt+C`（macOS 是 `⌃⌥C`）显示或隐藏小猫。
+托盘图标里可以换宠物、调大小、隐藏小猫、回窝休息、切换模式或退出。`Ctrl+Alt+C`（macOS 是 `⌃⌥C`）显示或隐藏小猫。
 
 在菜单里选的设置会保存到 `%APPDATA%\Cat Cursor\settings.txt`（macOS 是 `~/Library/Application Support/Cat Cursor/settings.txt`）。命令行选项只影响这一次运行：
 
@@ -91,7 +91,7 @@
 |---|---|
 | `--pets` | 列出内置和已安装的宠物，坏掉的会标出来 |
 | `--check PET` | 检查宠物；写错的字段名、颜色格式或 TOML 语法直接指出位置，其余取值问题一次列全 |
-| `--preview PET OUT.png [ACTION]` | 把宠物画成一张总览图，或单独画某个动作的过程（触发名，或它在文件里的序号，从 1 数起） |
+| `--preview PET OUT.png [ACTION]` | 把宠物画成一张总览图（含专属窝），单独看窝（传 `nest`），或看某个动作的过程（触发名，或它在文件里的序号，从 1 数起） |
 | `--install PET` | 检查后复制到 pets 文件夹，已有同名宠物则更新 |
 | `--install-skill FOLDER` | 把 AI 技能写到 `FOLDER/cat-cursor-pet/SKILL.md` |
 | `--skill` | 打印 AI 提示词/技能全文 |
@@ -122,7 +122,8 @@ cargo test
 cargo clippy --all-targets
 cargo run --example sheet -- target/sheet.png [PET] [first row] [rows] [unit]  # 所有动作逐帧画到一张图里
 cargo run --example sheet -- --tray target/tray.png [pets...]                 # 托盘图标
-cargo run --example sheet -- --nest target/nest.png                           # 猫窝
+cargo run --example sheet -- --nest target/nest.png [pets...]                 # 各宠物的专属窝与睡姿
+cargo run --example sheet -- --nest-styles target/nest_styles.png             # 全部 6 种内置窝样式
 ./scripts/package.sh                                                          # 同时打包 macOS 和 Windows 到 dist/
 ```
 

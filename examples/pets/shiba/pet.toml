@@ -45,6 +45,13 @@ sit_after = 6
 lie_after = 14
 sleep_after = 40
 
+[nest]
+style = "basket"
+outer = "#C89860"
+inner = "#E9DAC0"
+accent = "#8A582C"
+badge = "bone"
+
 [poses.stand]
 tail_lift = 40
 tail_curl_up = 110

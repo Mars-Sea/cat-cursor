@@ -392,6 +392,7 @@ impl App {
         let _ = scene.tray.set_pet(&mut scene.renderer, &pet);
         pet.drop_images();
         self.pet = pet;
+        scene.nest_drawn = None;
         scene.drawn = self.started;
     }
 
@@ -547,7 +548,7 @@ impl App {
             });
             if needs_draw {
                 let pop = scene.nest_open * (1.0 + 0.10 * (scene.nest_open * PI).sin());
-                let bed = Figure::cat_bed(pop);
+                let bed = self.pet.nest_figure(pop);
                 if scene.nest_stage.draw(&scene.renderer, &bed, scene.nest_screen, anchor, scene.unit) == Drawn::Yes {
                     scene.nest_drawn = Some((scene.nest_open, nest_side, scene.nest_screen));
                 } else {

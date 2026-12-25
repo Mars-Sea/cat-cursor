@@ -3,7 +3,7 @@
 //! curved leaf tabby stripes, expressive eyes, and screen-space effects.
 
 use crate::cat::{Cat, GROUND_Y, HEIGHT_Y, dir, to_screen, wrap};
-use crate::pet::{self, Bone, Colors, EarShape, Hex, MAX_PART_COLORS, MarkShape, Rig, Surface};
+use crate::pet::{self, Bone, Colors, EarShape, Hex, MAX_PART_COLORS, MarkShape, Nest, NestBadge, NestStyle, Rig, Surface};
 use crate::pose::{self, Pose};
 use crate::sprite::{Atlas, Player};
 use glam::{Vec2, Vec3, vec2, vec3};
@@ -537,6 +537,82 @@ impl Figure {
             color: [color[0], color[1], color[2], alpha],
             more: [DISC, 0.0, 0.0, 0.0],
         });
+    }
+
+    fn ring2(&mut self, c: Vec2, r: Vec2, half_w: f32, color: Color, alpha: f32) {
+        self.push_stroke(Stroke {
+            a: [c.x, c.y, 1e4, half_w],
+            b: [r.x, 0.0, 0.0, r.y],
+            color: [color[0], color[1], color[2], alpha],
+            more: [RING, 0.0, 0.0, 0.0],
+        });
+    }
+
+    fn nest_badge(&mut self, c: Vec2, s: f32, badge: NestBadge, color: Color) {
+        match badge {
+            NestBadge::None => {}
+            NestBadge::Paw => {
+                self.disc2(c + vec2(0.0, 0.6 * s), vec2(1.35 * s, 1.1 * s), color, 0.96);
+                for (dx, dy) in [(-1.85f32, -0.8f32), (0.0, -1.25), (1.85, -0.8)] {
+                    self.disc2(c + vec2(dx * s, dy * s), vec2(0.58 * s, 0.58 * s), color, 0.96);
+                }
+            }
+            NestBadge::Star => {
+                self.push_stroke(Stroke {
+                    a: [c.x, c.y, 1e4, 2.75 * s],
+                    b: [c.x, c.y, 0.0, 0.0],
+                    color: [color[0], color[1], color[2], 0.98],
+                    more: [STAR, 0.0, 0.0, 0.0],
+                });
+            }
+            NestBadge::Heart => {
+                for sx in [-1.0f32, 1.0] {
+                    self.push_stroke(stroke(
+                        (c + vec2(sx * 1.15 * s, -0.55 * s)).extend(1e4),
+                        1.15 * s,
+                        (c + vec2(0.0, 1.75 * s)).extend(1e4),
+                        0.28 * s,
+                        color,
+                        0.96,
+                        0,
+                    ));
+                }
+            }
+            NestBadge::Flower => {
+                for i in 0..5 {
+                    let a = i as f32 * TAU / 5.0 - FRAC_PI_2;
+                    self.disc2(c + vec2(a.cos(), a.sin()) * (1.65 * s), Vec2::splat(0.95 * s), color, 0.96);
+                }
+                self.disc2(c, Vec2::splat(0.92 * s), [0.992, 0.890, 0.490], 0.98);
+            }
+            NestBadge::Bone => {
+                self.push_stroke(stroke(
+                    (c + vec2(-2.0 * s, 0.0)).extend(1e4),
+                    0.66 * s,
+                    (c + vec2(2.0 * s, 0.0)).extend(1e4),
+                    0.66 * s,
+                    color,
+                    0.96,
+                    0,
+                ));
+                for sx in [-2.2f32, 2.2] {
+                    for sy in [-0.72f32, 0.72] {
+                        self.disc2(c + vec2(sx * s, sy * s), Vec2::splat(0.72 * s), color, 0.96);
+                    }
+                }
+            }
+            NestBadge::Bolt => {
+                let pts = [
+                    c + vec2(0.75 * s, -2.25 * s),
+                    c + vec2(-1.05 * s, 0.15 * s),
+                    c + vec2(1.05 * s, -0.15 * s),
+                    c + vec2(-0.75 * s, 2.25 * s),
+                ];
+                for seg in pts.windows(2) {
+                    self.push_stroke(stroke(seg[0].extend(1e4), 0.56 * s, seg[1].extend(1e4), 0.56 * s, color, 0.98, 0));
+                }
+            }
+        }
     }
 
     /// Says what color each group has.
@@ -1348,88 +1424,526 @@ impl Figure {
         Figure { sprite: Some(Sprite { from, to }), ..Default::default() }
     }
 
-    /// Cozy plush cat bed (猫窝) in the same cel-shaded die-cut sticker style as the cat.
-    /// Centered at `(0, 0)` where the sleeping cat curls up; `scale` animates appear/disappear (`0..1`).
+    /// Default cozy plush cat bed.
     pub fn cat_bed(scale: f32) -> Self {
-        let s = scale.clamp(0.02, 1.15);
-        const BOLSTER: Color = [0.937, 0.890, 0.816];     // #EFE3D0 warm oatmeal linen
-        const BOLSTER_SHADE: Color = [0.855, 0.788, 0.690]; // #DAC9B0 inner rim shadow
-        const BOLSTER_FOLD: Color = [0.808, 0.725, 0.616];  // #CEB99D soft quilting crease
-        const PILLOW_DEEP: Color = [0.435, 0.557, 0.506];   // #6F8E81 recessed pillow rim
-        const PILLOW: Color = [0.537, 0.659, 0.608];        // #89A89B muted sage inner cushion
-        const PILLOW_HI: Color = [0.635, 0.753, 0.702];     // #A2C0B3 soft top highlight
-        const TAG_BROWN: Color = [0.714, 0.525, 0.361];     // #B6865C woven front label
-        const TAG_DOT: Color = [0.969, 0.945, 0.898];       // #F7F1E5 tiny label detail
+        Self::nest(&Nest::default(), scale)
+    }
 
+    /// Corner nest styled for a pet, in the same cel-shaded die-cut sticker style.
+    /// Centered at `(0, 0)` where the sleeping pet curls up; `scale` animates appear/disappear (`0..1`).
+    pub fn nest(nest: &Nest, scale: f32) -> Self {
+        let s = (scale * nest.scale).clamp(0.02, 1.32);
+        let (outer, inner, accent, badge) = nest.palette();
+        let vis = scale.clamp(0.0, 1.0);
         let mut fig = Figure {
-            prims: Vec::with_capacity(20),
-            strokes: Vec::with_capacity(24),
-            fur: BOLSTER,
-            line: BOLSTER_FOLD,
-            outline_w: 3.1 * s.min(1.0),
+            prims: Vec::with_capacity(28),
+            strokes: Vec::with_capacity(48),
+            fur: outer,
+            line: shade(outer, 0.84),
+            outline_w: 3.1 * vis,
             shadow_center: vec2(0.0, 5.0 * s),
             shadow_radii: vec2(50.0 * s, 21.5 * s),
-            shadow_alpha: 0.15 * s.min(1.0),
+            shadow_alpha: 0.15 * vis,
             shadow_radius: 1.0,
             ball: 1.0,
             ..Default::default()
         };
 
-        // 1. Plump bolster ring (16 smooth-min capsules) + solid center fill so interior marks stay inside fur.
-        let center_y = -4.0 * s;
-        let (rx, ry) = (40.0 * s, 17.0 * s);
-        let ring_pt = |i: usize| -> (Vec2, f32) {
-            let a = i as f32 * TAU / 16.0;
-            let x = a.cos() * rx;
-            let y = center_y + a.sin() * ry;
-            // Puffier backrest (sin < 0), gently dipped front entry lip (sin > 0).
-            let r = mix(10.4, 7.2, (a.sin() * 0.5 + 0.5).powf(1.4)) * s;
-            (vec2(x, y), r)
-        };
-        for i in 0..16 {
-            let (p0, r0) = ring_pt(i);
-            let (p1, r1) = ring_pt((i + 1) % 16);
-            fig.push_prim(Prim {
-                a: [p0.x, p0.y, 0.0, r0],
-                b: [p1.x, p1.y, 0.0, r1],
-                c: [0.0, 0.0, 0.0, encode_meta(PRIM_CAPSULE, Part::Body)],
-            });
-        }
-        fig.push_prim(Prim {
-            a: [-19.0 * s, center_y, 0.0, 15.5 * s],
-            b: [19.0 * s, center_y, 0.0, 15.5 * s],
+        let body_cap = |a: Vec2, ra: f32, b: Vec2, rb: f32| Prim {
+            a: [a.x, a.y, 0.0, ra],
+            b: [b.x, b.y, 0.0, rb],
             c: [0.0, 0.0, 0.0, encode_meta(PRIM_CAPSULE, Part::Body)],
-        });
+        };
+        let body_tri = |p0: Vec2, p1: Vec2, p2: Vec2, r: f32| Prim {
+            a: [p0.x, p0.y, 0.0, r],
+            b: [p1.x, p1.y, 0.0, 0.0],
+            c: [p2.x, p2.y, 0.0, encode_meta(PRIM_TRI, Part::Body)],
+        };
 
-        // 2. Plush layered inner cushion & bolster shading (surface marks, no occlusion needed).
-        fig.disc2(vec2(0.0, -3.2 * s), vec2(37.5 * s, 15.6 * s), BOLSTER_SHADE, 1.0);
-        fig.disc2(vec2(0.0, -2.0 * s), vec2(34.0 * s, 13.8 * s), PILLOW_DEEP, 1.0);
-        fig.disc2(vec2(0.0, -0.8 * s), vec2(32.5 * s, 12.6 * s), PILLOW, 1.0);
-        fig.disc2(vec2(-2.0 * s, 0.2 * s), vec2(23.5 * s, 8.2 * s), PILLOW_HI, 0.72);
+        match nest.style {
+            NestStyle::Cushion => {
+                let outer_shade = shade(outer, 0.90);
+                let outer_fold = shade(outer, 0.84);
+                let inner_deep = shade(inner, 0.82);
+                let inner_hi = lift(inner, 0.22);
 
-        // 3. Soft stuffed-bolster quilting folds along the outer rim.
-        for ang_deg in [-148.0f32, -112.0, -68.0, -32.0, 26.0, 154.0] {
-            let a = ang_deg.to_radians();
-            let p_in = vec3(a.cos() * 34.5 * s, center_y + a.sin() * 14.5 * s, 25.0);
-            let p_mid = vec3(a.cos() * 41.0 * s, center_y + a.sin() * 18.2 * s - 0.8 * s, 25.0);
-            let p_out = vec3(a.cos() * 46.5 * s, center_y + a.sin() * 21.0 * s, 25.0);
-            fig.leaf_stripe([p_in, p_mid, p_out], 1.15 * s, BOLSTER_FOLD, 0.85, 0);
-        }
+                let center_y = -4.0 * s;
+                let (rx, ry) = (40.0 * s, 17.0 * s);
+                let ring_pt = |i: usize| -> (Vec2, f32) {
+                    let a = i as f32 * TAU / 16.0;
+                    let x = a.cos() * rx;
+                    let y = center_y + a.sin() * ry;
+                    let r = mix(10.4, 7.2, (a.sin() * 0.5 + 0.5).powf(1.4)) * s;
+                    (vec2(x, y), r)
+                };
+                for i in 0..16 {
+                    let (p0, r0) = ring_pt(i);
+                    let (p1, r1) = ring_pt((i + 1) % 16);
+                    fig.push_prim(body_cap(p0, r0, p1, r1));
+                }
+                fig.push_prim(body_cap(vec2(-19.0 * s, center_y), 15.5 * s, vec2(19.0 * s, center_y), 15.5 * s));
 
-        // 4. Tiny woven label on the front entry rim with cute mini paw-dot accent.
-        let tag_y = center_y + ry + 3.2 * s;
-        fig.push_stroke(stroke(
-            vec3(-3.6 * s, tag_y, 20.0),
-            2.4 * s,
-            vec3(3.6 * s, tag_y, 20.0),
-            2.4 * s,
-            TAG_BROWN,
-            1.0,
-            0,
-        ));
-        fig.disc2(vec2(0.0, tag_y + 0.5 * s), vec2(1.3 * s, 1.1 * s), TAG_DOT, 0.95);
-        for (dx, dy) in [(-1.8f32, -0.8f32), (0.0, -1.2), (1.8, -0.8)] {
-            fig.disc2(vec2(dx * s, tag_y + dy * s), vec2(0.55 * s, 0.55 * s), TAG_DOT, 0.95);
+                fig.disc2(vec2(0.0, -3.2 * s), vec2(37.5 * s, 15.6 * s), outer_shade, 1.0);
+                fig.disc2(vec2(0.0, -2.0 * s), vec2(34.0 * s, 13.8 * s), inner_deep, 1.0);
+                fig.disc2(vec2(0.0, -0.8 * s), vec2(32.5 * s, 12.6 * s), inner, 1.0);
+                fig.disc2(vec2(-2.0 * s, 0.2 * s), vec2(23.5 * s, 8.2 * s), inner_hi, 0.72);
+
+                for ang_deg in [-148.0f32, -112.0, -68.0, -32.0, 26.0, 154.0] {
+                    let a = ang_deg.to_radians();
+                    let p_in = vec3(a.cos() * 34.5 * s, center_y + a.sin() * 14.5 * s, 25.0);
+                    let p_mid = vec3(a.cos() * 41.0 * s, center_y + a.sin() * 18.2 * s - 0.8 * s, 25.0);
+                    let p_out = vec3(a.cos() * 46.5 * s, center_y + a.sin() * 21.0 * s, 25.0);
+                    fig.leaf_stripe([p_in, p_mid, p_out], 1.15 * s, outer_fold, 0.85, 0);
+                }
+
+                if badge != NestBadge::None {
+                    let tag_y = center_y + ry + 3.2 * s;
+                    fig.push_stroke(stroke(
+                        vec3(-3.8 * s, tag_y, 1e4),
+                        2.5 * s,
+                        vec3(3.8 * s, tag_y, 1e4),
+                        2.5 * s,
+                        accent,
+                        1.0,
+                        0,
+                    ));
+                    fig.nest_badge(vec2(0.0, tag_y), s, badge, badge_ink(accent));
+                }
+            }
+            NestStyle::Box => {
+                let wall_front = shade(outer, 0.85);
+                let wall_inside = shade(outer, 0.68);
+                let flap_hi = lift(outer, 0.12);
+                let crease = shade(outer, 0.62);
+                let inner_deep = shade(inner, 0.86);
+                let inner_hi = lift(inner, 0.20);
+
+                fig.shadow_center = vec2(0.0, 7.0 * s);
+                fig.shadow_radii = vec2(50.0 * s, 19.5 * s);
+
+                // Rounded-rectangle open cardboard box + splayed back and side flaps.
+                for y in [-14.0f32, -4.0, 6.0, 13.0] {
+                    fig.push_prim(body_cap(vec2(-32.0 * s, y * s), 6.2 * s, vec2(32.0 * s, y * s), 6.2 * s));
+                }
+                // Back flap tilted up and open.
+                fig.push_prim(body_cap(vec2(-31.0 * s, -22.5 * s), 4.2 * s, vec2(31.0 * s, -22.5 * s), 4.2 * s));
+                // Left and right splayed flaps.
+                for sx in [-1.0f32, 1.0] {
+                    let b_top = vec2(sx * 35.0 * s, -15.5 * s);
+                    let o_top = vec2(sx * 45.5 * s, -11.5 * s);
+                    let o_bot = vec2(sx * 44.0 * s, 8.5 * s);
+                    let b_bot = vec2(sx * 34.5 * s, 11.0 * s);
+                    fig.push_prim(body_cap(b_top, 3.6 * s, o_top, 3.2 * s));
+                    fig.push_prim(body_cap(o_top, 3.2 * s, o_bot, 3.2 * s));
+                    fig.push_prim(body_cap(o_bot, 3.2 * s, b_bot, 3.6 * s));
+                    fig.push_prim(body_cap(vec2(sx * 39.0 * s, -7.0 * s), 4.5 * s, vec2(sx * 39.0 * s, 4.0 * s), 4.5 * s));
+                }
+
+                // Back flap top face highlight & hinge line.
+                fig.push_stroke(stroke(
+                    vec3(-31.0 * s, -23.0 * s, 1e4),
+                    3.2 * s,
+                    vec3(31.0 * s, -23.0 * s, 1e4),
+                    3.2 * s,
+                    flap_hi,
+                    0.85,
+                    0,
+                ));
+                // Side flap highlights.
+                for sx in [-1.0f32, 1.0] {
+                    fig.push_stroke(stroke(
+                        vec3(sx * 41.0 * s, -9.5 * s, 1e4),
+                        3.6 * s,
+                        vec3(sx * 40.0 * s, 6.5 * s, 1e4),
+                        3.6 * s,
+                        flap_hi,
+                        0.75,
+                        0,
+                    ));
+                }
+                // Front cardboard exterior wall panel.
+                fig.push_stroke(stroke(
+                    vec3(-35.5 * s, 14.5 * s, 1e4),
+                    5.6 * s,
+                    vec3(35.5 * s, 14.5 * s, 1e4),
+                    5.6 * s,
+                    wall_front,
+                    1.0,
+                    0,
+                ));
+                // Dark interior box cavity (shows wall depth behind the blanket).
+                for y in [-13.5f32, -6.5, 0.5, 5.5] {
+                    fig.push_stroke(stroke(
+                        vec3(-30.0 * s, y * s, 1e4),
+                        4.8 * s,
+                        vec3(30.0 * s, y * s, 1e4),
+                        4.8 * s,
+                        wall_inside,
+                        1.0,
+                        0,
+                    ));
+                }
+                // Inner back wall step shadow so box depth reads crisply.
+                fig.push_stroke(stroke(
+                    vec3(-30.5 * s, -15.0 * s, 1e4),
+                    2.6 * s,
+                    vec3(30.5 * s, -15.0 * s, 1e4),
+                    2.6 * s,
+                    shade(outer, 0.56),
+                    0.85,
+                    0,
+                ));
+
+                // Cozy folded blanket nestled inside the box.
+                fig.disc2(vec2(0.0, -2.0 * s), vec2(31.0 * s, 11.4 * s), inner_deep, 1.0);
+                fig.disc2(vec2(0.0, -s), vec2(29.5 * s, 10.4 * s), inner, 1.0);
+                fig.disc2(vec2(-2.5 * s, 0.0), vec2(21.5 * s, 7.0 * s), inner_hi, 0.72);
+
+                // Crisp box rim & flap fold creases.
+                fig.push_stroke(stroke(
+                    vec3(-34.0 * s, -18.2 * s, 1e4),
+                    0.75 * s,
+                    vec3(34.0 * s, -18.2 * s, 1e4),
+                    0.75 * s,
+                    crease,
+                    0.85,
+                    0,
+                ));
+                fig.push_stroke(stroke(
+                    vec3(-34.5 * s, 9.8 * s, 1e4),
+                    0.85 * s,
+                    vec3(34.5 * s, 9.8 * s, 1e4),
+                    0.85 * s,
+                    crease,
+                    0.80,
+                    0,
+                ));
+                for sx in [-1.0f32, 1.0] {
+                    fig.push_stroke(stroke(
+                        vec3(sx * 35.0 * s, -16.5 * s, 1e4),
+                        0.8 * s,
+                        vec3(sx * 34.5 * s, 10.5 * s, 1e4),
+                        0.8 * s,
+                        crease,
+                        0.85,
+                        0,
+                    ));
+                }
+
+                // Front shipping tape strip & stamped badge.
+                let tag_y = 14.8 * s;
+                fig.push_stroke(stroke(
+                    vec3(-9.5 * s, tag_y, 1e4),
+                    3.0 * s,
+                    vec3(9.5 * s, tag_y, 1e4),
+                    3.0 * s,
+                    accent,
+                    0.96,
+                    0,
+                ));
+                fig.nest_badge(vec2(0.0, tag_y), s, badge, badge_ink(accent));
+            }
+            NestStyle::Basket => {
+                let rim_dark = shade(outer, 0.74);
+                let rim_hi = lift(outer, 0.22);
+                let wall_dark = shade(outer, 0.80);
+                let inner_deep = shade(inner, 0.84);
+                let inner_hi = lift(inner, 0.22);
+
+                fig.shadow_center = vec2(0.0, 6.5 * s);
+                fig.shadow_radii = vec2(50.0 * s, 21.0 * s);
+
+                let center_y = -4.5 * s;
+                let (rx, ry) = (41.0 * s, 17.5 * s);
+                let ring_pt = |i: usize| -> (Vec2, f32) {
+                    let a = i as f32 * TAU / 16.0;
+                    let braid = if i.is_multiple_of(2) { 0.85 } else { -0.35 };
+                    let r = (mix(9.4, 7.6, (a.sin() * 0.5 + 0.5).powf(1.2)) + braid) * s;
+                    (vec2(a.cos() * rx, center_y + a.sin() * ry), r)
+                };
+                for i in 0..16 {
+                    let (p0, r0) = ring_pt(i);
+                    let (p1, r1) = ring_pt((i + 1) % 16);
+                    fig.push_prim(body_cap(p0, r0, p1, r1));
+                }
+                // Slightly taller woven front wall below the rim.
+                for i in 1..8 {
+                    let a0 = i as f32 * PI / 8.0;
+                    let a1 = (i + 1) as f32 * PI / 8.0;
+                    let p0 = vec2(a0.cos() * 38.5 * s, -0.8 * s + a0.sin() * 17.5 * s);
+                    let p1 = vec2(a1.cos() * 38.5 * s, -0.8 * s + a1.sin() * 17.5 * s);
+                    fig.push_prim(body_cap(p0, 6.2 * s, p1, 6.2 * s));
+                }
+                fig.push_prim(body_cap(vec2(-20.0 * s, center_y), 15.0 * s, vec2(20.0 * s, center_y), 15.0 * s));
+
+                // Shaded lower outer basket body.
+                fig.disc2(vec2(0.0, 3.0 * s), vec2(43.0 * s, 18.0 * s), wall_dark, 0.92);
+                // Vertical rattan ribs on the front basket wall.
+                for x in [-28.0f32, -18.0, -9.0, 9.0, 18.0, 28.0] {
+                    let top_y = 10.5 - (x / 40.0).powi(2) * 5.0;
+                    fig.push_stroke(stroke(
+                        vec3(x * s, top_y * s, 1e4),
+                        0.85 * s,
+                        vec3(x * 0.96 * s, (top_y + 8.5) * s, 1e4),
+                        0.85 * s,
+                        rim_dark,
+                        0.75,
+                        0,
+                    ));
+                }
+                // Upper braided rope rim band.
+                fig.disc2(vec2(0.0, center_y), vec2(44.5 * s, 20.5 * s), outer, 1.0);
+                fig.ring2(vec2(0.0, center_y), vec2(41.0 * s, 17.6 * s), 0.85 * s, rim_dark, 0.55);
+
+                // Diagonal rattan weave bands alternating cleanly along the braided rim.
+                for i in 0..16usize {
+                    let a = i as f32 * TAU / 16.0 + 0.1;
+                    let n = vec2(a.cos(), a.sin());
+                    let t = vec2(-a.sin(), a.cos());
+                    let mid = vec2(a.cos() * 41.2 * s, center_y + a.sin() * 17.8 * s);
+                    let d = (n * vec2(2.6, 1.2) + t * vec2(3.1, 1.4)) * s;
+                    let col = if i.is_multiple_of(2) { accent } else { rim_hi };
+                    let alpha = if i.is_multiple_of(2) { 0.62 } else { 0.55 };
+                    fig.push_stroke(stroke((mid - d).extend(1e4), 1.0 * s, (mid + d).extend(1e4), 1.0 * s, col, alpha, 0));
+                }
+
+                // Recessed plush cushion inside the basket.
+                fig.disc2(vec2(0.0, -3.5 * s), vec2(35.8 * s, 14.6 * s), rim_dark, 1.0);
+                fig.disc2(vec2(0.0, -2.2 * s), vec2(33.5 * s, 13.4 * s), inner_deep, 1.0);
+                fig.disc2(vec2(0.0, -s), vec2(32.0 * s, 12.2 * s), inner, 1.0);
+                fig.disc2(vec2(-2.0 * s, 0.2 * s), vec2(22.5 * s, 7.8 * s), inner_hi, 0.72);
+
+                if badge != NestBadge::None {
+                    let tag_y = 16.0 * s;
+                    fig.push_stroke(stroke(
+                        vec3(-4.2 * s, tag_y, 1e4),
+                        2.8 * s,
+                        vec3(4.2 * s, tag_y, 1e4),
+                        2.8 * s,
+                        accent,
+                        1.0,
+                        0,
+                    ));
+                    fig.nest_badge(vec2(0.0, tag_y), s, badge, badge_ink(accent));
+                }
+            }
+            NestStyle::Grass => {
+                let grass_dark = shade(outer, 0.76);
+                let grass_hi = lift(outer, 0.24);
+                let inner_deep = shade(inner, 0.85);
+                let inner_hi = lift(inner, 0.22);
+
+                let center_y = -4.0 * s;
+                let (rx, ry) = (39.5 * s, 16.8 * s);
+                // Scalloped ring of fluffy grass & foliage tufts.
+                for i in 0..14usize {
+                    let a = i as f32 * TAU / 14.0;
+                    let next = (i + 1) as f32 * TAU / 14.0;
+                    let r0 = (if i.is_multiple_of(2) { 11.2 } else { 8.0 }) * s;
+                    let r1 = (if (i + 1).is_multiple_of(2) { 11.2 } else { 8.0 }) * s;
+                    let p0 = vec2(a.cos() * rx, center_y + a.sin() * ry);
+                    let p1 = vec2(next.cos() * rx, center_y + next.sin() * ry);
+                    fig.push_prim(body_cap(p0, r0, p1, r1));
+                }
+                // Four cute pointed leaf/grass tips peeking out of the silhouette.
+                for (ang_deg, reach) in [(-158.0f32, 12.0f32), (-22.0, 12.0), (-125.0, 9.5), (-55.0, 9.5)] {
+                    let a = ang_deg.to_radians();
+                    let base = vec2(a.cos() * rx, center_y + a.sin() * ry);
+                    let out = vec2(a.cos(), a.sin() * 0.72).normalize();
+                    let side = vec2(-out.y, out.x) * (5.2 * s);
+                    fig.push_prim(body_tri(base - side, base + side, base + out * (reach * s), 2.0 * s));
+                }
+                fig.push_prim(body_cap(vec2(-19.0 * s, center_y), 15.0 * s, vec2(19.0 * s, center_y), 15.0 * s));
+
+                // Layered sunlit meadow hollow.
+                fig.disc2(vec2(0.0, -3.2 * s), vec2(37.0 * s, 15.2 * s), grass_dark, 0.92);
+                fig.disc2(vec2(0.0, -2.0 * s), vec2(33.8 * s, 13.5 * s), inner_deep, 1.0);
+                fig.disc2(vec2(0.0, -0.8 * s), vec2(32.0 * s, 12.2 * s), inner, 1.0);
+                fig.disc2(vec2(-2.0 * s, 0.2 * s), vec2(22.5 * s, 7.8 * s), inner_hi, 0.74);
+
+                // Grass-blade tuft strokes around the rim.
+                for (i, ang_deg) in [-152.0f32, -120.0, -88.0, -56.0, -26.0, 28.0, 152.0].into_iter().enumerate() {
+                    let a = ang_deg.to_radians();
+                    let base = vec2(a.cos() * 38.0 * s, center_y + a.sin() * 16.0 * s);
+                    let col = if i.is_multiple_of(2) { grass_dark } else { grass_hi };
+                    fig.push_stroke(stroke(
+                        (base + vec2(-2.0 * s, 1.4 * s)).extend(1e4),
+                        0.9 * s,
+                        (base + vec2(-3.8 * s, -2.6 * s)).extend(1e4),
+                        0.3 * s,
+                        col,
+                        0.85,
+                        0,
+                    ));
+                    fig.push_stroke(stroke(
+                        (base + vec2(1.4 * s, 1.6 * s)).extend(1e4),
+                        0.9 * s,
+                        (base + vec2(3.6 * s, -2.2 * s)).extend(1e4),
+                        0.3 * s,
+                        col,
+                        0.85,
+                        0,
+                    ));
+                }
+
+                // Side wildflowers tucked into the grass tufts.
+                for pos in [vec2(-35.5 * s, 3.0 * s), vec2(35.5 * s, 2.5 * s)] {
+                    for k in 0..5 {
+                        let a = k as f32 * TAU / 5.0;
+                        fig.disc2(pos + vec2(a.cos(), a.sin()) * (1.7 * s), Vec2::splat(1.0 * s), accent, 0.96);
+                    }
+                    fig.disc2(pos, Vec2::splat(0.95 * s), [0.992, 0.890, 0.490], 0.98);
+                }
+
+                if badge != NestBadge::None {
+                    let tag_y = center_y + ry + 3.0 * s;
+                    if badge == NestBadge::Flower {
+                        fig.nest_badge(vec2(0.0, tag_y), s * 1.18, NestBadge::Flower, accent);
+                    } else {
+                        fig.disc2(vec2(0.0, tag_y), vec2(5.2 * s, 3.4 * s), grass_dark, 0.95);
+                        fig.nest_badge(vec2(0.0, tag_y), s, badge, accent);
+                    }
+                }
+            }
+            NestStyle::Cloud => {
+                let puff_shade = blend(outer, inner, 0.42);
+                let puff_hi = lift(outer, 0.75);
+                let inner_rim = blend(outer, inner, 0.68);
+                let inner_hi = lift(inner, 0.35);
+
+                let center_y = -4.2 * s;
+                // Ten billowing, overlapping cloud puffs forming a scalloped dream-cloud silhouette.
+                let puffs: [(f32, f32, f32); 10] = [
+                    (-36.5, -3.5, 13.0),
+                    (-26.0, -14.5, 14.0),
+                    (-9.5, -19.5, 14.5),
+                    (10.0, -19.2, 14.5),
+                    (26.5, -14.0, 13.8),
+                    (36.8, -3.0, 13.0),
+                    (31.0, 8.8, 10.6),
+                    (13.0, 12.8, 9.6),
+                    (-13.0, 12.8, 9.6),
+                    (-31.0, 8.8, 10.6),
+                ];
+                for i in 0..puffs.len() {
+                    let (x0, y0, r0) = puffs[i];
+                    let (x1, y1, r1) = puffs[(i + 1) % puffs.len()];
+                    fig.push_prim(body_cap(vec2(x0 * s, y0 * s), r0 * s, vec2(x1 * s, y1 * s), r1 * s));
+                }
+                fig.push_prim(body_cap(vec2(-18.0 * s, center_y), 16.0 * s, vec2(18.0 * s, center_y), 16.0 * s));
+
+                // Soft pastel cloud under-shading & sunlit white upper puff highlights.
+                fig.disc2(vec2(0.0, 4.5 * s), vec2(44.0 * s, 18.0 * s), puff_shade, 0.52);
+                for (x, y, r) in [(-25.0f32, -16.0f32, 9.5f32), (-9.0, -20.5, 10.5), (10.0, -20.2, 10.5), (26.0, -15.5, 9.2)] {
+                    fig.disc2(vec2(x * s, y * s), vec2(r * s, r * 0.72 * s), puff_hi, 0.55);
+                }
+
+                // Soft nested hollow for the sleeping pet.
+                fig.disc2(vec2(0.0, -2.5 * s), vec2(34.5 * s, 13.8 * s), inner_rim, 0.85);
+                fig.disc2(vec2(0.0, -1.2 * s), vec2(31.8 * s, 12.2 * s), inner, 0.92);
+                fig.disc2(vec2(-2.0 * s, -0.2 * s), vec2(22.0 * s, 7.6 * s), inner_hi, 0.75);
+
+                // Subtle dimple shadows where outer puffs tuck together.
+                for (x, y) in [(-33.5f32, 3.5f32), (33.5, 3.5), (-19.0, 11.0), (19.0, 11.0)] {
+                    fig.disc2(vec2(x * s, y * s), vec2(3.6 * s, 1.8 * s), puff_shade, 0.55);
+                }
+                // Tiny twinkling accent sparkles on side puffs.
+                for (pos, r) in [(vec2(-35.0 * s, -6.0 * s), 1.4 * s), (vec2(35.5 * s, -4.5 * s), 1.6 * s)] {
+                    fig.push_stroke(Stroke {
+                        a: [pos.x, pos.y, 1e4, r * 1.4],
+                        b: [pos.x, pos.y, 0.0, 0.0],
+                        color: [accent[0], accent[1], accent[2], 0.92],
+                        more: [STAR, 0.0, 0.0, 0.0],
+                    });
+                }
+
+                if badge != NestBadge::None {
+                    fig.nest_badge(vec2(0.0, 14.5 * s), s * 1.12, badge, accent);
+                }
+            }
+            NestStyle::Pad => {
+                let bevel_dark = shade(outer, 0.72);
+                let metal_hi = lift(outer, 0.24);
+                let pad_rim = shade(inner, 0.76);
+                let pad_core = lift(inner, 0.12);
+
+                fig.shadow_center = vec2(0.0, 6.0 * s);
+                fig.shadow_radii = vec2(51.0 * s, 21.0 * s);
+
+                let center_y = -4.0 * s;
+                let (rx, ry) = (41.0 * s, 17.5 * s);
+                for i in 0..24 {
+                    let a0 = i as f32 * TAU / 24.0;
+                    let a1 = (i + 1) as f32 * TAU / 24.0;
+                    let p0 = vec2(a0.cos() * rx, center_y + a0.sin() * ry);
+                    let p1 = vec2(a1.cos() * rx, center_y + a1.sin() * ry);
+                    fig.push_prim(body_cap(p0, 7.2 * s, p1, 7.2 * s));
+                }
+                // Sleek left & right stabilizer docking pods.
+                for sx in [-1.0f32, 1.0] {
+                    fig.push_prim(body_cap(
+                        vec2(sx * 41.0 * s, center_y),
+                        5.2 * s,
+                        vec2(sx * 45.2 * s, center_y + 1.0 * s),
+                        4.8 * s,
+                    ));
+                }
+                fig.push_prim(body_cap(vec2(-20.0 * s, center_y), 15.0 * s, vec2(20.0 * s, center_y), 15.0 * s));
+
+                // Beveled metallic chassis & top rim highlight.
+                fig.disc2(vec2(0.0, -1.2 * s), vec2(45.5 * s, 20.5 * s), bevel_dark, 1.0);
+                fig.disc2(vec2(0.0, center_y), vec2(44.5 * s, 19.6 * s), outer, 1.0);
+                fig.ring2(vec2(0.0, center_y), vec2(41.2 * s, 17.6 * s), 0.75 * s, metal_hi, 0.55);
+
+                // Recessed dark landing pad + inner energy core.
+                fig.disc2(vec2(0.0, -3.2 * s), vec2(36.0 * s, 14.8 * s), pad_rim, 1.0);
+                fig.disc2(vec2(0.0, -2.4 * s), vec2(34.5 * s, 13.8 * s), inner, 1.0);
+                fig.disc2(vec2(0.0, -2.0 * s), vec2(21.5 * s, 8.6 * s), pad_core, 1.0);
+
+                // Glowing concentric energy rings.
+                fig.ring2(vec2(0.0, -2.4 * s), vec2(31.2 * s, 12.4 * s), 2.3 * s, accent, 0.28);
+                fig.ring2(vec2(0.0, -2.4 * s), vec2(31.2 * s, 12.4 * s), 0.92 * s, accent, 0.96);
+                fig.ring2(vec2(0.0, -2.0 * s), vec2(19.5 * s, 7.8 * s), 0.52 * s, lift(accent, 0.35), 0.58);
+
+                // Side stabilizer LED pips & metallic panel tick marks.
+                for sx in [-1.0f32, 1.0] {
+                    fig.disc2(vec2(sx * 44.5 * s, center_y + 0.8 * s), vec2(1.4 * s, 1.1 * s), accent, 0.95);
+                    fig.push_stroke(stroke(
+                        vec3(sx * 36.8 * s, center_y - 3.0 * s, 1e4),
+                        0.65 * s,
+                        vec3(sx * 40.5 * s, center_y - 3.6 * s, 1e4),
+                        0.65 * s,
+                        metal_hi,
+                        0.75,
+                        0,
+                    ));
+                }
+
+                // Front status housing + glowing badge.
+                let tag_y = center_y + ry + 3.2 * s;
+                if badge != NestBadge::None {
+                    fig.push_stroke(stroke(
+                        vec3(-4.6 * s, tag_y, 1e4),
+                        2.5 * s,
+                        vec3(4.6 * s, tag_y, 1e4),
+                        2.5 * s,
+                        pad_rim,
+                        1.0,
+                        0,
+                    ));
+                    fig.nest_badge(vec2(0.0, tag_y), s, badge, accent);
+                } else {
+                    fig.push_stroke(stroke(
+                        vec3(-5.0 * s, tag_y, 1e4),
+                        1.0 * s,
+                        vec3(5.0 * s, tag_y, 1e4),
+                        1.0 * s,
+                        accent,
+                        0.92,
+                        0,
+                    ));
+                }
+            }
         }
 
         fig.marks = fig.strokes.len();
@@ -1453,6 +1967,23 @@ impl Figure {
 /// How dark the ground under `cat` is.
 fn shadow_alpha(cat: &Cat) -> f32 {
     0.14 * cat.pose.shadow_alpha.max(0.0) * if cat.is_settled_in_nest() { 0.45 } else { 1.0 }
+}
+
+fn shade(c: Color, f: f32) -> Color {
+    [c[0] * f, c[1] * f, c[2] * f]
+}
+
+fn lift(c: Color, amt: f32) -> Color {
+    [c[0] + (1.0 - c[0]) * amt, c[1] + (1.0 - c[1]) * amt, c[2] + (1.0 - c[2]) * amt]
+}
+
+fn blend(a: Color, b: Color, t: f32) -> Color {
+    [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)]
+}
+
+fn badge_ink(bg: Color) -> Color {
+    let lum = bg[0] * 0.299 + bg[1] * 0.587 + bg[2] * 0.114;
+    if lum > 0.62 { shade(bg, 0.36) } else { [0.969, 0.945, 0.898] }
 }
 
 /// How thick the tail is at `u`, from its root at 0 to its tip at 1.
@@ -1620,6 +2151,12 @@ mod tests {
             assert_all_valid(rig(&pet), &pet.manner);
         }
         assert_valid(&Figure::cat_bed(1.0), "cat bed");
+        for style in NestStyle::ALL {
+            for badge in NestBadge::ALL {
+                let nest = Nest { style, badge: Some(badge), scale: 1.15, ..Default::default() };
+                assert_valid(&Figure::nest(&nest, 1.0), &format!("nest {:?}/{:?}", style, badge));
+            }
+        }
         let dot = Figure::dot();
         assert!(dot.prims.is_empty() && dot.strokes.len() == 2);
     }

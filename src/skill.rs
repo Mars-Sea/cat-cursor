@@ -43,7 +43,7 @@ pub fn install(folder: &Path) -> io::Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cat_cursor::pet::{Channel, Pet, Trigger};
+    use cat_cursor::pet::{Channel, NestBadge, NestStyle, Pet, Trigger};
 
     fn blocks(language: &str) -> Vec<String> {
         let text = TEXT.replace("\r\n", "\n");
@@ -88,7 +88,12 @@ mod tests {
 
     #[test]
     fn knows_every_trigger_and_channel() {
-        let names = Trigger::ALL.iter().map(|t| t.name()).chain(Channel::ALL.iter().map(|c| c.name()));
+        let names = Trigger::ALL
+            .iter()
+            .map(|t| t.name())
+            .chain(Channel::ALL.iter().map(|c| c.name()))
+            .chain(NestStyle::ALL.iter().map(|s| s.name()))
+            .chain(NestBadge::ALL.iter().map(|b| b.name()));
         let missing: Vec<&str> = names.filter(|name| !TEXT.contains(&format!("`{name}`"))).collect();
         assert!(missing.is_empty(), "{missing:?}");
         for row in cat_cursor::sprite::ROWS {

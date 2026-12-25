@@ -2,14 +2,14 @@
 //! `cargo run --example sheet -- target/sheet.png [black|orange|a folder] [first row] [rows] [unit]`
 
 use cat_cursor::{
-    cat::{Cat, to_screen},
+    cat::to_screen,
     figure::{ANCHOR, Figure, HALF_SIZE},
-    pet::{Manner, Pet},
+    pet::{Manner, Nest, NestStyle, Pet},
     preview::{Actor, Sheet, is_cut_off},
     render::Renderer,
     signals::Shake,
 };
-use glam::{Vec2, vec2};
+use glam::vec2;
 use std::{env, error::Error, f32::consts::TAU, path::Path, sync::Arc};
 
 const COLUMNS: usize = 8;
@@ -84,23 +84,38 @@ fn rows(manner: &Arc<Manner>) -> Vec<Vec<Actor>> {
     rows
 }
 
-/// The bed, empty and with each of the built-in cats asleep in it.
-fn nest(out: &Path) -> Result<(), Box<dyn Error>> {
+/// Each pet's own nest: empty on top, and with the pet curled asleep inside below.
+fn nest(out: &Path, names: &[String]) -> Result<(), Box<dyn Error>> {
     let (mut renderer, _) = Renderer::new(None)?;
     const UNIT: f32 = 2.6;
     let tile = (HALF_SIZE * 2.0 * UNIT) as u32;
-    let mut sheet = Sheet::grey(tile * 3, tile);
-    let bed = renderer.image(&Figure::cat_bed(1.0), ANCHOR * UNIT, UNIT, tile)?;
-    sheet.put(0, 0, tile, &bed);
-    for (slot, id) in [(1, "orange"), (2, "black")] {
-        let mut actor = Actor::settled(&Arc::default(), 2.2, 0.0);
-        actor.cat = Cat::new(vec2(-200.0, -100.0));
-        actor.input.pointer = vec2(-200.0, -100.0);
-        actor.cat.go_to_nest(Vec2::ZERO);
-        actor.wait(3.0);
-        let cat = renderer.image(&pet(id)?.figure(&actor.cat, &actor.player), ANCHOR * UNIT, UNIT, tile)?;
-        sheet.put(slot * tile, 0, tile, &bed);
-        sheet.put(slot * tile, 0, tile, &cat);
+    let mut sheet = Sheet::grey(tile * names.len() as u32, tile * 2);
+    for (slot, name) in names.iter().enumerate() {
+        let pet = pet(name)?;
+        renderer.set_atlas(pet.atlas());
+        let bed = renderer.image(&pet.nest_figure(1.0), ANCHOR * UNIT, UNIT, tile)?;
+        let actor = Actor::in_nest(&pet.manner);
+        let fig = renderer.image(&pet.figure(&actor.cat, &actor.player), ANCHOR * UNIT, UNIT, tile)?;
+        let x = slot as u32 * tile;
+        sheet.put(x, 0, tile, &bed);
+        sheet.put(x, tile, tile, &bed);
+        sheet.put(x, tile, tile, &fig);
+    }
+    Ok(sheet.save(out)?)
+}
+
+/// All built-in nest styles side by side, with their labels.
+fn nest_styles(out: &Path) -> Result<(), Box<dyn Error>> {
+    let (mut renderer, _) = Renderer::new(None)?;
+    const UNIT: f32 = 2.6;
+    let tile = (HALF_SIZE * 2.0 * UNIT) as u32;
+    let mut sheet = Sheet::grey(tile * NestStyle::ALL.len() as u32, tile);
+    for (slot, style) in NestStyle::ALL.into_iter().enumerate() {
+        let nest = Nest { style, ..Default::default() };
+        let bed = renderer.image(&Figure::nest(&nest, 1.0), ANCHOR * UNIT, UNIT, tile)?;
+        let label = renderer.image(&Figure::text(&style.name().to_uppercase()), vec2(12.0, 20.0), 2.4, tile)?;
+        sheet.put(slot as u32 * tile, 0, tile, &bed);
+        sheet.put(slot as u32 * tile, 0, tile, &label);
     }
     Ok(sheet.save(out)?)
 }
@@ -132,7 +147,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     let arg = |i: usize| args.get(i).map(String::as_str);
     let out = |i: usize| Path::new(arg(i).unwrap_or("target/sheet.png"));
     if arg(0) == Some("--nest") {
-        return nest(out(1));
+        let defaults = ["black".into(), "orange".into(), "examples/pets/shiba".into(), "examples/pets/rabbit".into()];
+        return nest(out(1), args.get(2..).filter(|names| !names.is_empty()).unwrap_or(&defaults));
+    }
+    if arg(0) == Some("--nest-styles") {
+        return nest_styles(out(1));
     }
     if arg(0) == Some("--tray") {
         let cats = ["orange".into(), "black".into()];

@@ -10,3 +10,10 @@ eye = "#FFF3D6"
 lid = "#4A1F06"
 pupil = "#1D0D04"
 mouth = "#6B1420"
+
+[nest]
+style = "box"
+outer = "#D4A572"
+inner = "#F5EBDC"
+accent = "#9E6C3B"
+badge = "paw"

@@ -38,6 +38,7 @@ pub struct Pet {
     pub id: String,
     pub name: String,
     pub manner: Arc<Manner>,
+    pub nest: Nest,
     pub look: Look,
 }
 
@@ -109,6 +110,8 @@ struct File {
     mouth: Mouth,
     #[serde(default)]
     habits: Habits,
+    #[serde(default)]
+    nest: Nest,
     #[serde(default)]
     poses: BTreeMap<PoseName, BTreeMap<Channel, f32>>,
     #[serde(default)]
@@ -272,6 +275,118 @@ pub struct Habits {
 impl Default for Habits {
     fn default() -> Self {
         Habits { sit_after: 6.0, lie_after: 13.0, sleep_after: 40.0, gait: Gait::Step }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NestStyle {
+    #[default]
+    Cushion,
+    Box,
+    Basket,
+    Grass,
+    Cloud,
+    Pad,
+}
+
+impl NestStyle {
+    pub const ALL: [NestStyle; 6] = [
+        NestStyle::Cushion,
+        NestStyle::Box,
+        NestStyle::Basket,
+        NestStyle::Grass,
+        NestStyle::Cloud,
+        NestStyle::Pad,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            NestStyle::Cushion => "cushion",
+            NestStyle::Box => "box",
+            NestStyle::Basket => "basket",
+            NestStyle::Grass => "grass",
+            NestStyle::Cloud => "cloud",
+            NestStyle::Pad => "pad",
+        }
+    }
+
+    /// Default `(outer, inner, accent)` RGB palette and default front badge for this style.
+    pub fn defaults(self) -> ([f32; 3], [f32; 3], [f32; 3], NestBadge) {
+        match self {
+            NestStyle::Cushion => ([0.937, 0.890, 0.816], [0.537, 0.659, 0.608], [0.714, 0.525, 0.361], NestBadge::Paw),
+            NestStyle::Box => ([0.824, 0.667, 0.478], [0.953, 0.906, 0.824], [0.647, 0.467, 0.294], NestBadge::Paw),
+            NestStyle::Basket => ([0.788, 0.604, 0.388], [0.925, 0.875, 0.784], [0.557, 0.369, 0.196], NestBadge::Bone),
+            NestStyle::Grass => ([0.475, 0.710, 0.380], [0.710, 0.855, 0.545], [0.957, 0.592, 0.663], NestBadge::Flower),
+            NestStyle::Cloud => ([0.941, 0.961, 0.988], [0.812, 0.890, 0.969], [0.945, 0.761, 0.349], NestBadge::Star),
+            NestStyle::Pad => ([0.345, 0.384, 0.451], [0.220, 0.251, 0.306], [0.306, 0.816, 0.898], NestBadge::Bolt),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NestBadge {
+    Paw,
+    Star,
+    Heart,
+    Flower,
+    Bone,
+    Bolt,
+    None,
+}
+
+impl NestBadge {
+    pub const ALL: [NestBadge; 7] = [
+        NestBadge::Paw,
+        NestBadge::Star,
+        NestBadge::Heart,
+        NestBadge::Flower,
+        NestBadge::Bone,
+        NestBadge::Bolt,
+        NestBadge::None,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            NestBadge::Paw => "paw",
+            NestBadge::Star => "star",
+            NestBadge::Heart => "heart",
+            NestBadge::Flower => "flower",
+            NestBadge::Bone => "bone",
+            NestBadge::Bolt => "bolt",
+            NestBadge::None => "none",
+        }
+    }
+}
+
+/// The corner bed the pet runs to and sleeps in.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Nest {
+    pub style: NestStyle,
+    pub outer: Option<Hex>,
+    pub inner: Option<Hex>,
+    pub accent: Option<Hex>,
+    pub badge: Option<NestBadge>,
+    pub scale: f32,
+}
+
+impl Default for Nest {
+    fn default() -> Self {
+        Nest { style: NestStyle::Cushion, outer: None, inner: None, accent: None, badge: None, scale: 1.0 }
+    }
+}
+
+impl Nest {
+    pub fn palette(&self) -> ([f32; 3], [f32; 3], [f32; 3], NestBadge) {
+        let (outer, inner, accent, badge) = self.style.defaults();
+        (
+            self.outer.map_or(outer, |c| c.0),
+            self.inner.map_or(inner, |c| c.0),
+            self.accent.map_or(accent, |c| c.0),
+            self.badge.unwrap_or(badge),
+        )
     }
 }
 
@@ -853,6 +968,8 @@ struct SheetFile {
     scale: f32,
     #[serde(default = "hey")]
     voice: String,
+    #[serde(default)]
+    nest: Nest,
 }
 
 fn hey() -> String {
@@ -865,12 +982,17 @@ fn check_name(name: &str, bad: &mut Problems) {
     }
 }
 
+fn check_nest(nest: &Nest, bad: &mut Problems) {
+    bad.range("nest.scale", nest.scale, 0.8, 1.15);
+}
+
 impl SheetFile {
     fn parse(text: &str) -> Result<Self, String> {
         let mut file: Self = serde_json::from_str(text).map_err(|e| format!("{SHEET_FILE}: {e}"))?;
         let mut bad = Problems::default();
         check_name(&file.display_name, &mut bad);
         bad.range("scale", file.scale, 0.5, 1.4);
+        check_nest(&file.nest, &mut bad);
         file.voice = bad.speech("voice", &file.voice);
         // A pet has no business outside its folder.
         let path = Path::new(&file.spritesheet_path);
@@ -931,6 +1053,7 @@ impl Pet {
         check_name(&file.name, &mut bad);
         check_look(&file, &mut bad);
         check_manner(&file, &mut bad);
+        check_nest(&file.nest, &mut bad);
         let voice = bad.speech("voice", &file.voice);
         if file.actions.len() > MAX_ACTIONS {
             bad.add(format!("there are {} actions, but only {MAX_ACTIONS} fit", file.actions.len()));
@@ -938,9 +1061,9 @@ impl Pet {
         let actions = std::mem::take(&mut file.actions);
         let actions = actions.into_iter().enumerate().map(|(i, a)| check_action(i, a, &mut bad)).collect();
         let manner = Arc::new(Manner::new(&file, voice, actions));
-        let File { name, colors, shape, ears, tail, eyes, mouth, parts, marks, .. } = file;
+        let File { name, colors, shape, ears, tail, eyes, mouth, nest, parts, marks, .. } = file;
         let rig = Rig { colors, shape, ears, tail, eyes, mouth, parts, marks };
-        bad.end(Pet { id: id.into(), name, manner, look: Look::Rig(Box::new(rig)) })
+        bad.end(Pet { id: id.into(), name, manner, nest, look: Look::Rig(Box::new(rig)) })
     }
 
     pub fn built_in(id: &str) -> Option<Self> {
@@ -964,7 +1087,7 @@ impl Pet {
         let path = &file.spritesheet_path;
         let atlas = Atlas::decode(&image, path, file.scale).map_err(|e| format!("{path}: {e}"))?;
         let manner = Arc::new(Manner { voice: file.voice, ..Default::default() });
-        Ok(Pet { id, name: file.display_name, manner, look: Look::Sheet(Box::new(atlas)) })
+        Ok(Pet { id, name: file.display_name, manner, nest: file.nest, look: Look::Sheet(Box::new(atlas)) })
     }
 
     pub fn atlas(&self) -> Option<&Atlas> {
@@ -995,6 +1118,11 @@ impl Pet {
             Look::Rig(rig) => Figure::tray_icon(rig),
             Look::Sheet(atlas) => Figure::sprite_icon(atlas),
         }
+    }
+
+    /// The pet's corner nest, scaled by `open` (`0..1`) as it appears or disappears.
+    pub fn nest_figure(&self, open: f32) -> Figure {
+        Figure::nest(&self.nest, open)
     }
 }
 
@@ -1144,6 +1272,28 @@ mod tests {
     }
 
     #[test]
+    fn customizes_and_validates_nests() {
+        let default = pet("").unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(default.nest, Nest::default());
+        for style in NestStyle::ALL {
+            for badge in NestBadge::ALL {
+                let text = format!(
+                    "[nest]\nstyle = \"{}\"\nouter = \"#112233\"\ninner = \"#445566\"\naccent = \"#AABBCC\"\nbadge = \"{}\"\nscale = 1.1\n",
+                    style.name(),
+                    badge.name()
+                );
+                let parsed = pet(&text).unwrap_or_else(|e| panic!("{e}"));
+                assert_eq!((parsed.nest.style, parsed.nest.badge, parsed.nest.scale), (style, Some(badge), 1.1));
+            }
+        }
+        assert!(wrong("[nest]\nstyle = \"castle\"\n").contains("castle"));
+        assert!(wrong("[nest]\nbadge = \"crown\"\n").contains("crown"));
+        assert!(wrong("[nest]\nscale = 2.0\n").contains("nest.scale"));
+        assert!(wrong("[nest]\nouter = \"red\"\n").contains("#EE8E35"));
+        assert!(wrong("[nest]\nroof = true\n").contains("roof"));
+    }
+
+    #[test]
     fn reads_folders_of_either_kind() {
         let dir = std::env::temp_dir().join(format!("cat-cursor-pet-{}", std::process::id()));
         let folder = |name: &str| {
@@ -1155,11 +1305,12 @@ mod tests {
             fs::write(folder.join(name), data).expect("the temporary folder is there to write to");
         };
         let sprite = folder("blocky");
-        write(&sprite, "pet.json", br#"{"id":"b","displayName":"Blocky","description":"","spritesheetPath":"s.png","new":1}"#);
+        write(&sprite, "pet.json", br##"{"id":"b","displayName":"Blocky","description":"","spritesheetPath":"s.png","nest":{"style":"pad","badge":"bolt","outer":"#334455"},"new":1}"##);
         assert!(name_of(&sprite).is_err_and(|e| e.contains("s.png")));
         write(&sprite, "s.png", &crate::sprite::blocks(9, None));
         let pet = Pet::open(&sprite).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!((pet.id.as_str(), pet.name.as_str(), pet.manner.voice.as_str()), ("blocky", "Blocky", "HEY!"));
+        assert_eq!((pet.nest.style, pet.nest.badge), (NestStyle::Pad, Some(NestBadge::Bolt)));
         assert!(pet.atlas().is_some());
         assert_eq!(name_of(&sprite), Ok("Blocky".into()));
 
