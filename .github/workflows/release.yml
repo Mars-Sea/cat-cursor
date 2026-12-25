@@ -1,0 +1,187 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-macos:
+    name: Build macOS (Universal)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run tests
+        run: cargo test --locked
+
+      - name: Build Apple Silicon binary
+        run: cargo build --release --locked --target aarch64-apple-darwin
+
+      - name: Build Intel binary
+        run: cargo build --release --locked --target x86_64-apple-darwin
+
+      - name: Package macOS Universal .app
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF_NAME}" == v* ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
+          fi
+          BUNDLE_VERSION="${VERSION%%-*}"
+
+          mkdir -p release
+          lipo -create \
+            target/aarch64-apple-darwin/release/cat-cursor \
+            target/x86_64-apple-darwin/release/cat-cursor \
+            -output release/cat-cursor
+          chmod +x release/cat-cursor
+          lipo -info release/cat-cursor
+
+          APP="release/Cat Cursor.app"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          cp -f release/cat-cursor "$APP/Contents/MacOS/cat-cursor"
+          cat > "$APP/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key>
+            <string>Cat Cursor</string>
+            <key>CFBundleDisplayName</key>
+            <string>Cat Cursor</string>
+            <key>CFBundleIdentifier</key>
+            <string>local.cat-cursor</string>
+            <key>CFBundleVersion</key>
+            <string>${BUNDLE_VERSION}</string>
+            <key>CFBundleShortVersionString</key>
+            <string>${VERSION}</string>
+            <key>CFBundleExecutable</key>
+            <string>cat-cursor</string>
+            <key>CFBundlePackageType</key>
+            <string>APPL</string>
+            <key>LSUIElement</key>
+            <true/>
+            <key>NSHighResolutionCapable</key>
+            <true/>
+          </dict>
+          </plist>
+          EOF
+
+          codesign --force --deep --sign - "$APP"
+          "$APP/Contents/MacOS/cat-cursor" --version
+          "$APP/Contents/MacOS/cat-cursor" --check black
+          ditto -c -k --sequesterRsrc --keepParent "$APP" release/Cat-Cursor-macos-universal.zip
+
+      - name: Upload macOS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-release
+          path: release/Cat-Cursor-macos-universal.zip
+          if-no-files-found: error
+
+  build-windows:
+    name: Build Windows (x86_64)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run tests
+        run: cargo test --locked
+
+      - name: Build Windows binary
+        run: cargo build --release --locked
+
+      - name: Package Windows executable
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release | Out-Null
+          Copy-Item target\release\cat-cursor.exe release\cat-cursor-windows-x86_64.exe
+          $proc = Start-Process -FilePath "release\cat-cursor-windows-x86_64.exe" -ArgumentList "--check", "black" -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { exit $proc.ExitCode }
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: release/cat-cursor-windows-x86_64.exe
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: [build-macos, build-windows]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Generate SHA256 checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd artifacts
+          sha256sum Cat-Cursor-macos-universal.zip cat-cursor-windows-x86_64.exe > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          cat > release-notes.md <<'EOF'
+          ## 下载说明
+
+          - **macOS（Apple Silicon / Intel 通用）**：下载 `Cat-Cursor-macos-universal.zip`，解压后双击 `Cat Cursor.app` 运行（首次打开如提示未签名，可右键选择「打开」或在「系统设置 → 隐私与安全性」中允许）。
+          - **Windows（64 位）**：下载 `cat-cursor-windows-x86_64.exe` 直接运行，或在终端中传入 `--help` 查看命令行选项。
+          - **校验文件**：见 `SHA256SUMS.txt`。
+          EOF
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" \
+              artifacts/Cat-Cursor-macos-universal.zip \
+              artifacts/cat-cursor-windows-x86_64.exe \
+              artifacts/SHA256SUMS.txt \
+              --clobber
+          else
+            gh release create "$TAG" \
+              artifacts/Cat-Cursor-macos-universal.zip \
+              artifacts/cat-cursor-windows-x86_64.exe \
+              artifacts/SHA256SUMS.txt \
+              --title "Cat Cursor ${TAG}" \
+              --notes-file release-notes.md \
+              --generate-notes
+          fi
