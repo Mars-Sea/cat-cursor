@@ -20,7 +20,8 @@ fn placed(program: Option<&Path>) -> String {
     let Some(program) = program else { return TEXT.into() };
     let line = |line: &str| {
         if line.starts_with(PLACE) {
-            format!("{PLACE}`{}`。如果那里没有了，请用户告诉你程序在哪。\n", program.display())
+            let end = if line.ends_with("\r\n") { "\r\n" } else { "\n" };
+            format!("{PLACE}`{}`。如果那里没有了，请用户告诉你程序在哪。{end}", program.display())
         } else {
             line.to_string()
         }
@@ -41,9 +42,10 @@ mod tests {
     use super::*;
     use cat_cursor::pet::{Channel, Pet, Trigger};
 
-    fn blocks<'a>(language: &str) -> Vec<&'a str> {
+    fn blocks(language: &str) -> Vec<String> {
+        let text = TEXT.replace("\r\n", "\n");
         let start = format!("```{language}\n");
-        TEXT.split(start.as_str()).skip(1).filter_map(|rest| rest.split("```").next()).collect()
+        text.split(start.as_str()).skip(1).filter_map(|rest| rest.split("```").next().map(str::to_string)).collect()
     }
 
     #[test]
@@ -56,7 +58,8 @@ mod tests {
 
     #[test]
     fn is_a_skill() {
-        let head = TEXT.strip_prefix("---\n").and_then(|t| t.split("\n---\n").next()).expect("it starts with a head");
+        let text = TEXT.replace("\r\n", "\n");
+        let head = text.strip_prefix("---\n").and_then(|t| t.split("\n---\n").next()).expect("it starts with a head");
         assert!(head.lines().any(|l| l == format!("name: {NAME}")));
         let about = head.lines().find_map(|l| l.strip_prefix("description: ")).expect("it says what it is for");
         assert!(about.chars().count() < 1024 && !about.contains(": "), "it would not be read as plain YAML");
@@ -64,14 +67,15 @@ mod tests {
 
     #[test]
     fn its_examples_work() {
-        let whole: Vec<&str> = blocks("toml").into_iter().filter(|b| b.starts_with("format = 1")).collect();
+        let all = blocks("toml");
+        let whole: Vec<&str> = all.iter().map(String::as_str).filter(|b| b.starts_with("format = 1")).collect();
         assert!(!whole.is_empty());
         for text in whole {
             Pet::from_toml("example", text).unwrap_or_else(|e| panic!("{e}\nin\n{text}"));
         }
         // The others are pieces to add to a pet.
         let least = "format = 1\nname = \"T\"\n[colors]\nfur = \"#EE8E35\"\nline = \"#713619\"\neye = \"#371B10\"\nlid = \"#713619\"\n";
-        for text in blocks("toml").into_iter().filter(|b| b.starts_with('[')) {
+        for text in all.iter().map(String::as_str).filter(|b| b.starts_with('[')) {
             let base = if text.contains("[colors]") { "format = 1\nname = \"T\"\n" } else { least };
             Pet::from_toml("example", &format!("{base}{text}")).unwrap_or_else(|e| panic!("{e}\nin\n{text}"));
         }
