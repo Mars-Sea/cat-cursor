@@ -1,0 +1,231 @@
+format = 1
+name = "经典棕狸"
+author = "Cat Cursor"
+description = "Classic Chinese Li Hua brown mackerel tabby with olive-jade eyes, dark dorsal stripe, and agile hunter moves."
+voice = "MEOW!"
+
+[colors]
+fur = "#A48B6E"
+line = "#56402E"
+stripe = "#35251A"
+eye = "#B0D354"
+pupil = "#15110E"
+lid = "#35251A"
+mouth = "#7D2430"
+ear_inner = "#D9ACA3"
+tail_tip = "#35251A"
+
+[shape]
+head_width = 1.04
+head_height = 0.98
+chest = 1.04
+hips = 1.02
+leg_width = 1.02
+
+[ears]
+shape = "pointed"
+length = 1.04
+width = 1.02
+
+[tail]
+length = 1.0
+radius = [4.6, 3.6, 2.3]
+
+[eyes]
+size = 1.05
+spread = 1.02
+up = 1
+
+[habits]
+sit_after = 6
+lie_after = 14
+sleep_after = 42
+
+[poses.stand]
+tail_lift = 8
+tail_curl_up = 12
+
+# Subtle pale spectacle rings around the eyes (classic tabby marking).
+[[marks]]
+on = "head"
+shape = "oval"
+at = [28.5, 8]
+size = [5.6, 5.2]
+color = "#E0D4BF"
+opacity = 0.72
+mirror = true
+
+# Refined dark outer cat-eye sweep.
+[[marks]]
+on = "head"
+shape = "stripe"
+at = [37, 6]
+to = [50, 2]
+width = 0.9
+color = "#35251A"
+opacity = 0.82
+mirror = true
+
+# Warm oatmeal chin & whisker pads.
+[[marks]]
+on = "head"
+shape = "oval"
+at = [0, -22]
+size = [8.5, 5.4]
+color = "#E6D9C5"
+opacity = 0.92
+
+[[marks]]
+on = "head"
+shape = "oval"
+at = [15, -18]
+size = [5.4, 3.8]
+color = "#E6D9C5"
+opacity = 0.90
+mirror = true
+
+# Classic brick-terracotta nose.
+[[marks]]
+on = "head"
+shape = "oval"
+at = [0, -9.5]
+size = [2.1, 1.4]
+color = "#AE584C"
+
+# Sleek Li Hua dorsal spine stripe ("鳗鱼背线").
+[[marks]]
+on = "body"
+shape = "stripe"
+at = [0.08, 0]
+to = [0.88, 0]
+width = 1.35
+color = "#35251A"
+opacity = 0.85
+
+# Continuous warm oatmeal chest and underbelly.
+[[marks]]
+on = "body"
+shape = "oval"
+at = [1.28, 180]
+size = [11.5, 10.5]
+color = "#E2D4BF"
+opacity = 0.90
+
+[[marks]]
+on = "body"
+shape = "oval"
+at = [0.68, 180]
+size = [17.5, 9.5]
+color = "#E2D4BF"
+opacity = 0.90
+
+# 左键：伏低蓄力后敏捷扑击指针
+[[actions]]
+on = "left_click"
+seconds = 0.72
+effect = "burst"
+
+[actions.tracks]
+chest_y = [[0, 0], [0.22, -6], [0.46, 5], [0.74, -2], [1, 0]]
+head_y = [[0, 0], [0.22, -6], [0.46, 5], [0.74, -2], [1, 0]]
+hips_y = [[0, 0], [0.22, 4], [0.46, 2], [0.74, -2], [1, 0]]
+jump = [[0, 0], [0.22, -1], [0.42, 13], [0.62, 0], [1, 0]]
+squash = [[0, 0], [0.22, -0.14], [0.42, 0.13], [0.64, -0.12], [0.82, 0.03], [1, 0]]
+reach_left = [[0, 0], [0.22, 0], [0.46, 1, "hit"], [0.72, 0.75], [1, 0]]
+reach_right = [[0, 0], [0.24, 0], [0.48, 0.92], [0.72, 0.65], [1, 0]]
+ear_back = [[0, 0], [0.22, 38], [0.48, -12], [0.78, 8], [1, 0]]
+tail_side = [[0, 0], [0.18, 28], [0.48, -22], [1, 0]]
+eye_open = [[0, 0], [0.22, 0.15], [0.6, 0.1], [1, 0]]
+
+# 右键：歪头抬爪轻喵一声
+[[actions]]
+on = "right_click"
+seconds = 0.84
+say = "MEOW!"
+
+[actions.tracks]
+mouth = [[0, 0], [0.16, 1], [0.58, 0.92], [0.82, 0.1], [1, 0]]
+head_pitch = [[0, 0], [0.22, -22], [0.6, -18], [1, 0]]
+head_roll = [[0, 0], [0.24, 22], [0.68, 18], [1, 0]]
+chest_y = [[0, 0], [0.22, 6], [0.62, 4], [1, 0]]
+head_y = [[0, 0], [0.22, 8], [0.62, 6], [1, 0]]
+front_left_y = [[0, 0], [0.25, 16], [0.62, 14], [1, 0]]
+front_left_z = [[0, 0], [0.25, 9], [0.62, 8], [1, 0]]
+ear_out_left = [[0, 0], [0.28, 24], [0.65, 18], [1, 0]]
+ear_back = [[0, 0], [0.22, -14], [0.65, -10], [1, 0]]
+tail_lift = [[0, 0], [0.3, 32], [0.72, 26], [1, 0]]
+tail_curl_up = [[0, 0], [0.35, 50], [0.75, 40], [1, 0]]
+
+# 中键：左右双爪蹦跳连拍指针
+[[actions]]
+on = "middle_click"
+seconds = 0.8
+effect = "burst"
+
+[actions.tracks]
+jump = [[0, 0], [0.16, -1], [0.3, 7], [0.44, 0], [0.58, 8], [0.76, 0], [1, 0]]
+squash = [[0, 0], [0.16, -0.12], [0.3, 0.1], [0.44, -0.08], [0.58, 0.1], [0.78, -0.1], [1, 0]]
+reach_left = [[0, 0], [0.12, 0], [0.3, 1, "hit"], [0.5, 0.2], [0.72, 0.75], [1, 0]]
+reach_right = [[0, 0], [0.28, 0.2], [0.58, 1, "hit"], [0.8, 0.45], [1, 0]]
+chest_y = [[0, 0], [0.28, 6], [0.58, 7], [1, 0]]
+head_roll = [[0, 0], [0.3, 16], [0.58, -16], [1, 0]]
+ear_out = [[0, 0], [0.3, 22], [0.6, 22], [1, 0]]
+tail_side = [[0, 0], [0.3, 40], [0.6, -40], [1, 0]]
+
+# 轻摇抚摸：开心原地打滚露肚皮，冒爱心
+[[actions]]
+on = "shake"
+seconds = 1.5
+effect = "hearts"
+
+[actions.tracks]
+squash = [[0, 0], [0.12, -0.14], [0.28, 0.06], [0.82, -0.14], [1, 0]]
+jump = [[0, 0], [0.12, -1], [0.46, 8], [0.8, 0], [1, 0]]
+roll = [[0, 0], [0.14, 0], [0.82, 360], [1, 360]]
+eye_happy = [[0, 0], [0.1, 1], [0.9, 1], [1, 0]]
+ear_out = [[0, 0], [0.25, 28], [0.78, 28], [1, 0]]
+tail_curl_up = [[0, 0], [0.3, 45], [0.75, 45], [1, 0]]
+
+# 站立发呆：机警听声巡视，双耳交替偏转 + 大幅甩尾
+[[actions]]
+on = "standing"
+seconds = 1.8
+every = [1.8, 4.2]
+
+[actions.tracks]
+ear_back_left = [[0, 0], [0.18, 48], [0.42, 45], [0.55, 0], [1, 0]]
+ear_back_right = [[0, 0], [0.48, 0], [0.64, 48], [0.86, 44], [1, 0]]
+head_yaw = [[0, 0], [0.2, 28], [0.44, 24], [0.64, -28], [0.86, -24], [1, 0]]
+head_roll = [[0, 0], [0.22, 16], [0.45, 14], [0.66, -16], [0.88, -14], [1, 0]]
+look_x = [[0, 0], [0.2, 0.85], [0.44, 0.85], [0.64, -0.85], [0.86, -0.85], [1, 0]]
+hips_x = [[0, 0], [0.25, 2], [0.55, -2], [0.82, 1.5], [1, 0]]
+tail_side = [[0, 0], [0.25, 44], [0.55, -44], [0.82, 32], [1, 0]]
+tail_curl_side = [[0, 0], [0.3, 56], [0.6, -56], [0.85, 36], [1, 0]]
+
+# 坐着休息：低头眯眼舔爪洗脸
+[[actions]]
+on = "sitting"
+seconds = 3.0
+every = [7, 16]
+
+[actions.tracks]
+front_left_y = [[0, 0], [0.12, 34], [0.26, 25], [0.4, 36], [0.54, 25], [0.68, 35], [0.84, 28], [1, 0]]
+front_right_y = [[0, 0], [0.12, 32], [0.26, 36], [0.4, 25], [0.54, 36], [0.68, 25], [0.84, 33], [1, 0]]
+front_left_z = [[0, 0], [0.12, 13], [0.86, 13], [1, 0]]
+front_right_z = [[0, 0], [0.12, 12], [0.86, 12], [1, 0]]
+head_pitch = [[0, 0], [0.12, 20], [0.86, 20], [1, 0]]
+head_roll = [[0, 0], [0.26, 10], [0.54, -10], [0.78, 8], [1, 0]]
+eye_open = [[0, 0], [0.12, -0.9], [0.86, -0.9], [1, 0]]
+ear_back = [[0, 0], [0.15, 24], [0.5, 32], [0.86, 22], [1, 0]]
+
+# 趴着休息：悠闲甩尾 + 慢眨眼
+[[actions]]
+on = "lying"
+seconds = 2.4
+every = [10, 22]
+
+[actions.tracks]
+tail_side = [[0, 0], [0.22, 36], [0.52, -36], [0.78, 24], [1, 0]]
+tail_curl_side = [[0, 0], [0.28, 45], [0.58, -45], [0.84, 28], [1, 0]]
+eye_open = [[0, 0], [0.22, -0.9], [0.62, -0.9], [0.82, 0], [1, 0]]
+head_pitch = [[0, 0], [0.25, 8], [0.65, 8], [1, 0]]

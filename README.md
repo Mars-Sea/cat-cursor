@@ -44,7 +44,7 @@
 
 托盘图标的「宠物」菜单里可以切换宠物、打开宠物文件夹、复制 AI 提示词、导出 AI 技能。
 
-`examples/pets/` 有两只完整的示例宠物：`shiba`（柴犬）和 `rabbit`（兔子）。试一下：
+`examples/pets/` 有几只完整的示例宠物：`shiba`（柴犬）、`rabbit`（小白兔）、`lihua-classic`（经典棕狸）、`lihua-socks`（白手套狸花）和 `lihua-silver`（冷调银狸）。试一下：
 
 ```sh
 ./target/release/cat-cursor --check examples/pets/shiba
@@ -113,7 +113,7 @@
 | `src/pets.rs`、`src/skill.rs`、`src/cli.rs` | 宠物库和热更新、内嵌的 AI 技能、命令行工具 |
 | `skills/cat-cursor-pet/SKILL.md` | 给 AI 的提示词/技能，也是宠物格式的完整说明 |
 | `pets/black/pet.toml`、`pets/orange/pet.toml` | 内置猫，用和插件完全相同的格式写成 |
-| `examples/pets/` | 示例宠物（柴犬、兔子） |
+| `examples/pets/` | 示例宠物（柴犬、小白兔、经典棕狸、白手套狸花、冷调银狸） |
 
 ## 检查与打包
 

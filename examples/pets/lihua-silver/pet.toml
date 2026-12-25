@@ -1,0 +1,220 @@
+format = 1
+name = "冷调银狸"
+author = "Cat Cursor"
+description = "Sleek silver-grey tabby with sharp charcoal mackerel stripes, amber-gold eyes, and athletic hunter agility."
+voice = "MEW!"
+
+[colors]
+fur = "#A2A9AC"
+line = "#4E565C"
+stripe = "#272C32"
+eye = "#E3C144"
+pupil = "#121316"
+lid = "#272C32"
+mouth = "#7A2535"
+ear_inner = "#D6BABC"
+tail_tip = "#272C32"
+
+[shape]
+head_width = 1.0
+head_height = 0.98
+belly = 0.96
+chest = 1.0
+leg_length = 1.04
+leg_width = 0.98
+
+[ears]
+shape = "pointed"
+length = 1.1
+width = 0.98
+
+[tail]
+length = 1.06
+radius = [4.4, 3.4, 2.1]
+
+[eyes]
+size = 1.04
+spread = 1.02
+up = 1
+
+[habits]
+sit_after = 7
+lie_after = 15
+sleep_after = 45
+
+[poses.stand]
+tail_lift = 10
+tail_curl_up = 10
+
+# Pale silver-white eye rings.
+[[marks]]
+on = "head"
+shape = "oval"
+at = [28.5, 8]
+size = [5.5, 5.1]
+color = "#E0E4E6"
+opacity = 0.72
+mirror = true
+
+# Refined charcoal outer cat eyeliner.
+[[marks]]
+on = "head"
+shape = "stripe"
+at = [37, 6]
+to = [50, 2]
+width = 0.9
+color = "#272C32"
+opacity = 0.82
+mirror = true
+
+# Cool pearl chin & whisker pads.
+[[marks]]
+on = "head"
+shape = "oval"
+at = [0, -21]
+size = [8.2, 5.2]
+color = "#E6E9EB"
+opacity = 0.94
+
+[[marks]]
+on = "head"
+shape = "oval"
+at = [15, -18]
+size = [5.2, 3.8]
+color = "#E6E9EB"
+opacity = 0.90
+mirror = true
+
+# Dusty rose-slate nose.
+[[marks]]
+on = "head"
+shape = "oval"
+at = [0, -9.5]
+size = [2.0, 1.35]
+color = "#A36E73"
+
+# Sleek charcoal dorsal spine stripe.
+[[marks]]
+on = "body"
+shape = "stripe"
+at = [0.08, 0]
+to = [0.88, 0]
+width = 1.35
+color = "#272C32"
+opacity = 0.85
+
+# Continuous cool pearl-white chest and belly.
+[[marks]]
+on = "body"
+shape = "oval"
+at = [1.28, 180]
+size = [11.5, 10.5]
+color = "#E3E7E9"
+opacity = 0.90
+
+[[marks]]
+on = "body"
+shape = "oval"
+at = [0.68, 180]
+size = [17.0, 9.2]
+color = "#E3E7E9"
+opacity = 0.90
+
+# 左键：疾风迅扑，动作干脆利落
+[[actions]]
+on = "left_click"
+seconds = 0.62
+effect = "burst"
+
+[actions.tracks]
+chest_y = [[0, 0], [0.2, -6], [0.42, 6], [0.7, -2], [1, 0]]
+head_y = [[0, 0], [0.2, -6], [0.42, 6], [0.7, -2], [1, 0]]
+hips_y = [[0, 0], [0.2, 4], [0.42, 2], [1, 0]]
+jump = [[0, 0], [0.2, -1], [0.4, 15], [0.62, 0], [1, 0]]
+squash = [[0, 0], [0.2, -0.15], [0.4, 0.14], [0.64, -0.12], [1, 0]]
+reach_left = [[0, 0], [0.2, 0], [0.42, 1, "hit"], [0.7, 0.65], [1, 0]]
+ear_back = [[0, 0], [0.2, 44], [0.46, -12], [1, 0]]
+tail_side = [[0, 0], [0.22, -28], [0.55, 22], [1, 0]]
+
+# 右键：酷飒侧首仰头轻唤
+[[actions]]
+on = "right_click"
+seconds = 0.8
+say = "MEW!"
+
+[actions.tracks]
+mouth = [[0, 0], [0.16, 0.95], [0.56, 0.88], [0.8, 0.1], [1, 0]]
+chest_y = [[0, 0], [0.22, 6], [0.62, 4], [1, 0]]
+head_y = [[0, 0], [0.22, 8], [0.62, 6], [1, 0]]
+head_pitch = [[0, 0], [0.22, -20], [0.6, -16], [1, 0]]
+head_yaw = [[0, 0], [0.22, 26], [0.65, 20], [1, 0]]
+head_roll = [[0, 0], [0.24, -16], [0.65, -14], [1, 0]]
+ear_back = [[0, 0], [0.22, -14], [0.65, -10], [1, 0]]
+tail_lift = [[0, 0], [0.28, 36], [0.72, 28], [1, 0]]
+tail_curl_up = [[0, 0], [0.34, 48], [0.74, 38], [1, 0]]
+
+# 中键：凌空双爪高跃捕猎
+[[actions]]
+on = "middle_click"
+seconds = 0.82
+effect = "stars"
+
+[actions.tracks]
+squash = [[0, 0], [0.18, -0.18], [0.42, 0.16], [0.72, -0.15], [1, 0]]
+jump = [[0, 0], [0.18, -1], [0.44, 22], [0.7, 0], [1, 0]]
+reach_left = [[0, 0], [0.2, 0], [0.46, 1, "hit"], [0.72, 0.7], [1, 0]]
+reach_right = [[0, 0], [0.2, 0], [0.46, 1, "hit"], [0.72, 0.7], [1, 0]]
+ear_back = [[0, 0], [0.18, 32], [0.48, -14], [1, 0]]
+
+# 轻摇抚摸：敏捷后空翻，落地眯眼笑
+[[actions]]
+on = "shake"
+seconds = 1.15
+effect = "hearts"
+
+[actions.tracks]
+squash = [[0, 0], [0.16, -0.2], [0.3, 0.12], [0.74, 0.05], [0.84, -0.18], [1, 0]]
+jump = [[0, 0], [0.16, -1], [0.46, 28], [0.78, 0, "hit"], [1, 0]]
+flip = [[0, 0], [0.18, 0], [0.76, -360], [1, -360]]
+eye_happy = [[0, 0], [0.1, 1], [0.9, 1], [1, 0]]
+ear_back = [[0, 0], [0.28, 42], [0.72, 28], [1, 0]]
+
+# 站立发呆：猎手雷达扫视 + 干脆大幅甩尾
+[[actions]]
+on = "standing"
+seconds = 1.65
+every = [1.8, 4.2]
+
+[actions.tracks]
+ear_back_left = [[0, 0], [0.16, 50], [0.4, 46], [0.52, 0], [1, 0]]
+ear_back_right = [[0, 0], [0.46, 0], [0.62, 50], [0.84, 46], [1, 0]]
+head_yaw = [[0, 0], [0.18, 30], [0.42, 26], [0.62, -30], [0.84, -26], [1, 0]]
+head_roll = [[0, 0], [0.2, 14], [0.42, 12], [0.64, -14], [0.86, -12], [1, 0]]
+look_x = [[0, 0], [0.18, 0.9], [0.42, 0.9], [0.62, -0.9], [0.84, -0.9], [1, 0]]
+hips_x = [[0, 0], [0.22, 2], [0.52, -2], [0.8, 1.5], [1, 0]]
+tail_side = [[0, 0], [0.22, 48], [0.52, -48], [0.8, 34], [1, 0]]
+tail_curl_side = [[0, 0], [0.28, 60], [0.58, -60], [0.84, 38], [1, 0]]
+
+# 坐着休息：优雅洗脸理毛
+[[actions]]
+on = "sitting"
+seconds = 2.8
+every = [7, 16]
+
+[actions.tracks]
+front_left_y = [[0, 0], [0.12, 34], [0.26, 25], [0.4, 36], [0.54, 25], [0.68, 35], [0.84, 28], [1, 0]]
+front_right_y = [[0, 0], [0.12, 32], [0.26, 36], [0.4, 25], [0.54, 36], [0.68, 25], [0.84, 33], [1, 0]]
+front_left_z = [[0, 0], [0.12, 13], [0.86, 13], [1, 0]]
+front_right_z = [[0, 0], [0.12, 12], [0.86, 12], [1, 0]]
+head_pitch = [[0, 0], [0.12, 19], [0.86, 19], [1, 0]]
+eye_open = [[0, 0], [0.12, -0.9], [0.86, -0.9], [1, 0]]
+ear_back = [[0, 0], [0.15, 26], [0.5, 34], [0.86, 24], [1, 0]]
+
+# 奔跑：敏捷猎豹俯冲姿态，双耳贴后、尾巴平展
+[[actions]]
+on = "run"
+
+[actions.tracks]
+ear_back = [[0, 22], [0.5, 34], [1, 22]]
+tail_lift = [[0, -18], [0.5, -10], [1, -18]]
+eye_open = [[0, -0.1], [0.5, -0.04], [1, -0.1]]
