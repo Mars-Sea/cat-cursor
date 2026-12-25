@@ -30,10 +30,11 @@ if [ "$BUILD_MACOS" = true ]; then
 
   # Package double-clickable macOS .app bundle (menu-bar app, no Dock icon).
   APP="$DIST/Cat Cursor.app"
+  VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' "$ROOT/Cargo.toml" | head -n 1)"
   mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
   cp -f "$ROOT/target/release/cat-cursor" "$APP/Contents/MacOS/cat-cursor"
   chmod +x "$APP/Contents/MacOS/cat-cursor"
-  cat > "$APP/Contents/Info.plist" <<'EOF'
+  cat > "$APP/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -45,9 +46,9 @@ if [ "$BUILD_MACOS" = true ]; then
   <key>CFBundleIdentifier</key>
   <string>local.cat-cursor</string>
   <key>CFBundleVersion</key>
-  <string>0.1.0</string>
+  <string>${VERSION}</string>
   <key>CFBundleShortVersionString</key>
-  <string>0.1.0</string>
+  <string>${VERSION}</string>
   <key>CFBundleExecutable</key>
   <string>cat-cursor</string>
   <key>CFBundlePackageType</key>

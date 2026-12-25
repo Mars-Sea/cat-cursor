@@ -1,6 +1,6 @@
 [package]
 name = "cat-cursor"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "A small cat that takes the place of the mouse arrow on Windows and macOS"
 publish = false
