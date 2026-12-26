@@ -11,10 +11,12 @@ import { decodeTomlShareHash, loadPetSheetBytes } from './engine/petPacker';
 import { WasmPetEngine } from './engine/wasmEngine';
 import {
   COPY,
-  MAC_DOWNLOAD_URL,
+  MAC_ARM64_URL,
+  MAC_X64_URL,
   RELEASES_URL,
   REPO_URL,
-  WIN_DOWNLOAD_URL,
+  WIN_ARM64_URL,
+  WIN_X64_URL,
   type Lang,
 } from './i18n/translations';
 import {
@@ -319,20 +321,34 @@ export function App() {
               </button>
 
               {downloadMenuOpen && (
-                <div className="absolute right-0 mt-2 w-52 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] py-1 shadow-xl">
+                <div className="absolute right-0 mt-2 w-60 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] py-1 shadow-xl">
                   <a
-                    href={MAC_DOWNLOAD_URL}
+                    href={MAC_ARM64_URL}
                     onClick={() => setDownloadMenuOpen(false)}
                     className="block px-4 py-2 text-[var(--text-primary)] transition-colors duration-150 hover:bg-[var(--bg-subtle)]"
                   >
-                    {t.nav.downloadMac}
+                    {t.nav.downloadMacArm}
                   </a>
                   <a
-                    href={WIN_DOWNLOAD_URL}
+                    href={MAC_X64_URL}
                     onClick={() => setDownloadMenuOpen(false)}
                     className="block px-4 py-2 text-[var(--text-primary)] transition-colors duration-150 hover:bg-[var(--bg-subtle)]"
                   >
-                    {t.nav.downloadWin}
+                    {t.nav.downloadMacIntel}
+                  </a>
+                  <a
+                    href={WIN_X64_URL}
+                    onClick={() => setDownloadMenuOpen(false)}
+                    className="block border-t border-[var(--border-hairline)] px-4 py-2 text-[var(--text-primary)] transition-colors duration-150 hover:bg-[var(--bg-subtle)]"
+                  >
+                    {t.nav.downloadWinX64}
+                  </a>
+                  <a
+                    href={WIN_ARM64_URL}
+                    onClick={() => setDownloadMenuOpen(false)}
+                    className="block px-4 py-2 text-[var(--text-primary)] transition-colors duration-150 hover:bg-[var(--bg-subtle)]"
+                  >
+                    {t.nav.downloadWinArm}
                   </a>
                   <a
                     href={RELEASES_URL}

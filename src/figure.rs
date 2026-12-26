@@ -1159,16 +1159,24 @@ impl Figure {
         loading: f32,
     ) {
         let space = &trunk.space;
-        // 1. Five curved dorsal-wrapped tabby stripes on each flank (smooth pointed LEAF strokes!).
-        for (u, half_w) in [(0.08f32, 1.65f32), (0.27, 1.85), (0.48, 1.95), (0.69, 1.85), (0.89, 1.55)] {
-            for flank in [-1.0f32, 1.0] {
-                let (p0, z0) = trunk.skin(u, flank * 0.12);
-                let (p1, z1) = trunk.skin(u, flank * 0.76);
-                let (p2, z2) = trunk.skin(u, flank * 1.42);
-                if z0.max(z1).max(z2) > -0.08 {
-                    self.leaf_stripe([p0, p1, p2], half_w, color, 0.94, Part::Body.bit());
-                }
+        // One arc per rib. Clip to the camera-facing half of the torso before
+        // projection so the far flank cannot fold back onto the visible side.
+        for (u, half_w) in [(0.08, 1.65), (0.27, 1.85), (0.48, 1.95), (0.69, 1.85), (0.89, 1.55)] {
+            const FLANK: f32 = 1.42;
+            let (_, up, left) = trunk.frame(u);
+            let depth = |v| seen_world(space.dir(v)).z;
+            let view = vec2(depth(up), depth(left));
+            let facing = view.to_angle();
+            let start = (facing - FRAC_PI_2).max(-FLANK);
+            let end = (facing + FRAC_PI_2).min(FLANK);
+            if start >= end {
+                continue;
             }
+            let arc = [start, (start + end) * 0.5, end].map(|angle| trunk.skin(u, angle).0);
+            // Foreshorten with the spine and taper away a last sliver of
+            // visible flank instead of leaving a dot during a roll.
+            let width = half_w * view.length() * smooth(0.0, FLANK, end - start);
+            self.leaf_stripe(arc, width, color, 0.94, Part::Body.bit() | ON_BODY);
         }
 
         // 2. The face.
@@ -2604,6 +2612,32 @@ mod tests {
         match &pet.look {
             Look::Rig(rig) => rig,
             Look::Sheet(_) => panic!("{} is not a rig", pet.id),
+        }
+    }
+
+    #[test]
+    fn tabby_bands_cross_the_spine_and_disappear_on_the_belly() {
+        let pet = Pet::built_in("orange").unwrap();
+        let mut cat = Cat::new(Vec2::ZERO);
+        for pose in [pose::stand(), pose::sit(1.0), pose::loaf(-1.0)] {
+            cat.pose = pose;
+            cat.pose.root_yaw += -FRAC_PI_2 - cat.facing();
+            let figure = Figure::of(&cat, rig(&pet));
+            let band = |s: &&Stroke| s.more[0] == LEAF && s.more[3] as u32 & Part::Body.bit() != 0;
+            let bands = figure.strokes[..figure.marks].iter().filter(band);
+            assert_eq!(bands.clone().count(), 5);
+            for s in bands {
+                // In the rear view the spine projects to x=0. Each curve
+                // must span both flanks with its full width at the crown.
+                assert!(s.a[0] * s.b[0] < 0.0);
+                assert!(((s.a[0] + s.b[0]) * 0.5 + s.more[1]).abs() < 0.01);
+                assert!(s.a[3] > 0.0 && s.more[2] > 0.0);
+                assert_ne!(s.more[3] as u32 & ON_BODY, 0);
+            }
+            cat.pose.root_yaw += PI;
+            cat.pose.root_roll = PI;
+            let belly = Figure::of(&cat, rig(&pet));
+            assert_eq!(belly.strokes[..belly.marks].iter().filter(band).count(), 0);
         }
     }
 

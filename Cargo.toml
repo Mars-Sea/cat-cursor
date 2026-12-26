@@ -1,8 +1,8 @@
 [package]
 name = "cat-cursor"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2024"
-description = "A small cat that takes the place of the mouse arrow on Windows and macOS"
+description = "PawCursor — a living pet companion that replaces the mouse arrow on Windows and macOS"
 publish = false
 
 [features]

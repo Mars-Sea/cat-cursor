@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="512" y1="100" x2="512" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFDF9"/>
+      <stop offset="100%" stop-color="#F1ECE4"/>
+    </linearGradient>
+    <radialGradient id="catGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#4A1F06" stop-opacity="0.16"/>
+      <stop offset="65%" stop-color="#4A1F06" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#4A1F06" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="tileShadow" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <feDropShadow dx="0" dy="20" stdDeviation="24" flood-color="#11161D" flood-opacity="0.20"/>
+    </filter>
+  </defs>
+
+  <!-- Apple HIG proportioned squircle tile (824x824 centered in 1024x1024) -->
+  <g filter="url(#tileShadow)">
+    <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#bg)"/>
+    <rect x="103" y="103" width="818" height="818" rx="183" stroke="#FFFFFF" stroke-opacity="0.92" stroke-width="6"/>
+    <rect x="100" y="100" width="824" height="824" rx="186" stroke="#11161D" stroke-opacity="0.06" stroke-width="3"/>
+  </g>
+
+  <!-- Clean soft elliptical shadow under cat sticker (zero SVG filter box clipping) -->
+  <ellipse cx="512" cy="756" rx="225" ry="52" fill="url(#catGlow)"/>
+
+  <!-- Signature PawCursor die-cut orange tabby sticker head -->
+  <g transform="translate(172, 174) scale(10.625)">
+    <path
+      d="M14.5 26.5 L12.5 11.5 C12.2 9.4 14.5 8.1 16.3 9.2 L26.5 16.2 C30 15.2 34 15.2 37.5 16.2 L47.7 9.2 C49.5 8.1 51.8 9.4 51.5 11.5 L49.5 26.5 C53 31.2 54.4 37.6 52.8 43.4 C50.5 51.4 42.2 56.5 32 56.5 C21.8 56.5 13.5 51.4 11.2 43.4 C9.6 37.6 11 31.2 14.5 26.5 Z"
+      fill="#F6F6F3"
+      stroke="#F6F6F3"
+      stroke-width="5.5"
+      stroke-linejoin="round"
+    />
+    <path
+      d="M14.5 26.5 L12.5 11.5 C12.2 9.4 14.5 8.1 16.3 9.2 L26.5 16.2 C30 15.2 34 15.2 37.5 16.2 L47.7 9.2 C49.5 8.1 51.8 9.4 51.5 11.5 L49.5 26.5 C53 31.2 54.4 37.6 52.8 43.4 C50.5 51.4 42.2 56.5 32 56.5 C21.8 56.5 13.5 51.4 11.2 43.4 C9.6 37.6 11 31.2 14.5 26.5 Z"
+      fill="#EE8E35"
+    />
+    <path d="M27.2 16.2 L29 24.4" stroke="#C55F14" stroke-width="2.6" stroke-linecap="round"/>
+    <path d="M32 15.4 L32 25.2" stroke="#C55F14" stroke-width="2.8" stroke-linecap="round"/>
+    <path d="M36.8 16.2 L35 24.4" stroke="#C55F14" stroke-width="2.6" stroke-linecap="round"/>
+    <path d="M12.8 36.8 L19.2 38.2 M13.4 42.2 L19.2 42.4" stroke="#C55F14" stroke-width="2.3" stroke-linecap="round"/>
+    <path d="M51.2 36.8 L44.8 38.2 M50.6 42.2 L44.8 42.4" stroke="#C55F14" stroke-width="2.3" stroke-linecap="round"/>
+    <circle cx="24" cy="36.2" r="4.6" fill="#FFF3D6"/>
+    <circle cx="40" cy="36.2" r="4.6" fill="#FFF3D6"/>
+    <circle cx="24.6" cy="36.2" r="2.5" fill="#1D0D04"/>
+    <circle cx="40.6" cy="36.2" r="2.5" fill="#1D0D04"/>
+    <circle cx="23.2" cy="34.8" r="1.05" fill="#FFFFFF"/>
+    <circle cx="39.2" cy="34.8" r="1.05" fill="#FFFFFF"/>
+    <path d="M29.6 43.2 Q32 45.4 34.4 43.2" stroke="#4A1F06" stroke-width="2.1" stroke-linecap="round" fill="none"/>
+  </g>
+</svg>

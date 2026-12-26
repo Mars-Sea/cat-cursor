@@ -11,7 +11,15 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { COPY, MAC_DOWNLOAD_URL, RELEASES_URL, WIN_DOWNLOAD_URL, type Lang } from '../i18n/translations';
+import {
+  COPY,
+  MAC_ARM64_URL,
+  MAC_X64_URL,
+  RELEASES_URL,
+  WIN_ARM64_URL,
+  WIN_X64_URL,
+  type Lang,
+} from '../i18n/translations';
 import type { WasmPetEngine } from '../engine/wasmEngine';
 import type { EngineSettings, EngineTelemetry, MarketplacePet, PetActionMeta } from '../types/pet';
 import type { OverlayController } from './PetOverlayCanvas';
@@ -31,11 +39,15 @@ interface Props {
   onUpdateSettings: (patch: Partial<EngineSettings>) => void;
 }
 
-function detectPlatform(): 'mac' | 'win' | 'other' {
+type PlatformTarget = 'mac-arm' | 'mac-x64' | 'win-x64' | 'win-arm' | 'other';
+
+function detectInitialPlatform(): PlatformTarget {
   if (typeof navigator === 'undefined') return 'other';
   const ua = navigator.userAgent.toLowerCase();
-  if (ua.includes('mac')) return 'mac';
-  if (ua.includes('win')) return 'win';
+  if (ua.includes('mac')) return 'mac-arm';
+  if (ua.includes('win')) {
+    return ua.includes('arm64') || ua.includes('aarch64') ? 'win-arm' : 'win-x64';
+  }
   return 'other';
 }
 
@@ -53,7 +65,7 @@ export function PlaygroundSection({
   onUpdateSettings,
 }: Props) {
   const t = COPY[lang].play;
-  const platform = detectPlatform();
+  const [platform, setPlatform] = useState<PlatformTarget>(() => detectInitialPlatform());
   const stageRef = useRef<HTMLDivElement | null>(null);
   const dockRef = useRef<HTMLDivElement | null>(null);
 
@@ -61,10 +73,46 @@ export function PlaygroundSection({
   const [loadingSim, setLoadingSim] = useState(false);
   const [simVolume, setSimVolume] = useState(0.65);
 
+  useEffect(() => {
+    const nav = navigator as Navigator & {
+      userAgentData?: { getHighEntropyValues?: (hints: string[]) => Promise<{ architecture?: string; platform?: string }> };
+    };
+    if (nav.userAgentData?.getHighEntropyValues) {
+      void nav.userAgentData
+        .getHighEntropyValues(['architecture', 'platform'])
+        .then((vals) => {
+          const arch = (vals.architecture || '').toLowerCase();
+          const os = (vals.platform || '').toLowerCase();
+          if (os.includes('mac')) {
+            setPlatform(arch === 'x86' ? 'mac-x64' : 'mac-arm');
+          } else if (os.includes('win')) {
+            setPlatform(arch === 'arm' ? 'win-arm' : 'win-x64');
+          }
+        })
+        .catch(() => {});
+    }
+  }, []);
+
   const primaryDownloadUrl =
-    platform === 'mac' ? MAC_DOWNLOAD_URL : platform === 'win' ? WIN_DOWNLOAD_URL : RELEASES_URL;
+    platform === 'mac-arm'
+      ? MAC_ARM64_URL
+      : platform === 'mac-x64'
+        ? MAC_X64_URL
+        : platform === 'win-arm'
+          ? WIN_ARM64_URL
+          : platform === 'win-x64'
+            ? WIN_X64_URL
+            : RELEASES_URL;
   const primaryDownloadLabel =
-    platform === 'mac' ? t.ctaMac : platform === 'win' ? t.ctaWin : t.ctaDefault;
+    platform === 'mac-arm'
+      ? t.ctaMacArm
+      : platform === 'mac-x64'
+        ? t.ctaMacIntel
+        : platform === 'win-arm'
+          ? t.ctaWinArm
+          : platform === 'win-x64'
+            ? t.ctaWinX64
+            : t.ctaDefault;
 
   const isResting = Boolean(telemetry?.isResting);
 

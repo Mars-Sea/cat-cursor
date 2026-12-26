@@ -2,10 +2,14 @@ export type Lang = 'zh' | 'en';
 
 export const REPO_URL = 'https://github.com/Mars-Sea/cat-cursor';
 export const RELEASES_URL = 'https://github.com/Mars-Sea/cat-cursor/releases/latest';
-export const MAC_DOWNLOAD_URL =
-  'https://github.com/Mars-Sea/cat-cursor/releases/latest/download/Cat-Cursor-macos-universal.zip';
-export const WIN_DOWNLOAD_URL =
-  'https://github.com/Mars-Sea/cat-cursor/releases/latest/download/cat-cursor-windows-x86_64.exe';
+export const MAC_ARM64_URL =
+  'https://github.com/Mars-Sea/cat-cursor/releases/latest/download/PawCursor-macos-arm64.dmg';
+export const MAC_X64_URL =
+  'https://github.com/Mars-Sea/cat-cursor/releases/latest/download/PawCursor-macos-x86_64.dmg';
+export const WIN_X64_URL =
+  'https://github.com/Mars-Sea/cat-cursor/releases/latest/download/PawCursor-windows-x86_64.exe';
+export const WIN_ARM64_URL =
+  'https://github.com/Mars-Sea/cat-cursor/releases/latest/download/PawCursor-windows-arm64.exe';
 
 export const COPY = {
   zh: {
@@ -14,15 +18,19 @@ export const COPY = {
       market: '宠物市场',
       share: '分享宠物',
       download: '下载',
-      downloadMac: 'macOS 通用版 (.zip)',
-      downloadWin: 'Windows 64 位 (.exe)',
+      downloadMacArm: 'macOS (Apple Silicon) .dmg',
+      downloadMacIntel: 'macOS (Intel) .dmg',
+      downloadWinX64: 'Windows (64 位 x64) .exe',
+      downloadWinArm: 'Windows (ARM64) .exe',
       releases: '全部版本',
     },
     play: {
       title: '一只会跑会滚的光标小猫',
       subtitle: 'macOS / Windows · 移动、点击、拖动、滚轮或摇晃鼠标即可试玩',
-      ctaMac: '下载 macOS 版',
-      ctaWin: '下载 Windows 版',
+      ctaMacArm: '下载 macOS (Apple Silicon)',
+      ctaMacIntel: '下载 macOS (Intel)',
+      ctaWinX64: '下载 Windows (64 位)',
+      ctaWinArm: '下载 Windows (ARM64)',
       ctaDefault: '下载桌面版',
       nestGo: '回窝',
       nestWake: '唤醒',
@@ -133,15 +141,19 @@ export const COPY = {
       market: 'Market',
       share: 'Share Pet',
       download: 'Download',
-      downloadMac: 'macOS Universal (.zip)',
-      downloadWin: 'Windows 64-bit (.exe)',
+      downloadMacArm: 'macOS (Apple Silicon) .dmg',
+      downloadMacIntel: 'macOS (Intel) .dmg',
+      downloadWinX64: 'Windows (x64) .exe',
+      downloadWinArm: 'Windows (ARM64) .exe',
       releases: 'All Releases',
     },
     play: {
       title: 'A living pet on your cursor',
       subtitle: 'macOS / Windows · Move, click, drag, scroll, or shake to play',
-      ctaMac: 'Download for macOS',
-      ctaWin: 'Download for Windows',
+      ctaMacArm: 'Download macOS (Apple Silicon)',
+      ctaMacIntel: 'Download macOS (Intel)',
+      ctaWinX64: 'Download Windows (x64)',
+      ctaWinArm: 'Download Windows (ARM64)',
       ctaDefault: 'Download App',
       nestGo: 'Nest',
       nestWake: 'Wake',

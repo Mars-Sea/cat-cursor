@@ -14,8 +14,18 @@ env:
 
 jobs:
   build-macos:
-    name: Build macOS (Universal)
+    name: Build macOS (${{ matrix.arch }})
     runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            target: aarch64-apple-darwin
+            run_tests: true
+          - arch: x86_64
+            target: x86_64-apple-darwin
+            run_tests: false
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -23,21 +33,21 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
+          targets: ${{ matrix.target }}
 
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
+        with:
+          key: macos-${{ matrix.arch }}
 
       - name: Run tests
+        if: matrix.run_tests
         run: cargo test --locked
 
-      - name: Build Apple Silicon binary
-        run: cargo build --release --locked --target aarch64-apple-darwin
+      - name: Build macOS binary (${{ matrix.target }})
+        run: cargo build --release --locked --target ${{ matrix.target }}
 
-      - name: Build Intel binary
-        run: cargo build --release --locked --target x86_64-apple-darwin
-
-      - name: Package macOS Universal .app
+      - name: Package PawCursor.app and DMG
         shell: bash
         run: |
           set -euo pipefail
@@ -48,17 +58,13 @@ jobs:
           fi
           BUNDLE_VERSION="${VERSION%%-*}"
 
-          mkdir -p release
-          lipo -create \
-            target/aarch64-apple-darwin/release/cat-cursor \
-            target/x86_64-apple-darwin/release/cat-cursor \
-            -output release/cat-cursor
-          chmod +x release/cat-cursor
-          lipo -info release/cat-cursor
-
-          APP="release/PawCursor.app"
+          STAGE="release/dmg-${{ matrix.arch }}"
+          APP="${STAGE}/PawCursor.app"
           mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-          cp -f release/cat-cursor "$APP/Contents/MacOS/cat-cursor"
+          cp -f "target/${{ matrix.target }}/release/cat-cursor" "$APP/Contents/MacOS/cat-cursor"
+          chmod +x "$APP/Contents/MacOS/cat-cursor"
+          cp -f "assets/icon/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
+
           cat > "$APP/Contents/Info.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -69,13 +75,15 @@ jobs:
             <key>CFBundleDisplayName</key>
             <string>PawCursor</string>
             <key>CFBundleIdentifier</key>
-            <string>local.cat-cursor</string>
+            <string>local.pawcursor</string>
             <key>CFBundleVersion</key>
             <string>${BUNDLE_VERSION}</string>
             <key>CFBundleShortVersionString</key>
             <string>${VERSION}</string>
             <key>CFBundleExecutable</key>
             <string>cat-cursor</string>
+            <key>CFBundleIconFile</key>
+            <string>AppIcon</string>
             <key>CFBundlePackageType</key>
             <string>APPL</string>
             <key>LSUIElement</key>
@@ -87,49 +95,72 @@ jobs:
           EOF
 
           codesign --force --deep --sign - "$APP"
-          "$APP/Contents/MacOS/cat-cursor" --version
-          "$APP/Contents/MacOS/cat-cursor" --check black
-          ditto -c -k --sequesterRsrc --keepParent "$APP" release/Cat-Cursor-macos-universal.zip
+          file "$APP/Contents/MacOS/cat-cursor"
+          if [ "${{ matrix.arch }}" = "arm64" ]; then
+            "$APP/Contents/MacOS/cat-cursor" --version
+            "$APP/Contents/MacOS/cat-cursor" --check black
+          fi
 
-      - name: Upload macOS artifact
+          ln -s /Applications "${STAGE}/Applications"
+          DMG="release/PawCursor-macos-${{ matrix.arch }}.dmg"
+          hdiutil create -volname "PawCursor" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
+          ls -lh "$DMG"
+
+      - name: Upload macOS DMG (${{ matrix.arch }})
         uses: actions/upload-artifact@v4
         with:
-          name: macos-release
-          path: release/Cat-Cursor-macos-universal.zip
+          name: macos-${{ matrix.arch }}-release
+          path: release/PawCursor-macos-${{ matrix.arch }}.dmg
           if-no-files-found: error
 
   build-windows:
-    name: Build Windows (x86_64)
-    runs-on: windows-latest
+    name: Build Windows (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: windows-latest
+            target: x86_64-pc-windows-msvc
+          - arch: arm64
+            runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
 
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-${{ matrix.arch }}
 
       - name: Run tests
-        run: cargo test --locked
+        run: cargo test --locked --target ${{ matrix.target }}
 
-      - name: Build Windows binary
-        run: cargo build --release --locked
+      - name: Build Windows binary (${{ matrix.target }})
+        run: cargo build --release --locked --target ${{ matrix.target }}
 
       - name: Package Windows executable
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path release | Out-Null
-          Copy-Item target\release\cat-cursor.exe release\cat-cursor-windows-x86_64.exe
-          $proc = Start-Process -FilePath "release\cat-cursor-windows-x86_64.exe" -ArgumentList "--check", "black" -Wait -PassThru
+          $out = "release\PawCursor-windows-${{ matrix.arch }}.exe"
+          Copy-Item "target\${{ matrix.target }}\release\cat-cursor.exe" $out
+          $proc = Start-Process -FilePath $out -ArgumentList "--check", "black" -Wait -PassThru
           if ($proc.ExitCode -ne 0) { exit $proc.ExitCode }
+          Get-Item $out | Format-Table Name, Length
 
-      - name: Upload Windows artifact
+      - name: Upload Windows artifact (${{ matrix.arch }})
         uses: actions/upload-artifact@v4
         with:
-          name: windows-release
-          path: release/cat-cursor-windows-x86_64.exe
+          name: windows-${{ matrix.arch }}-release
+          path: release/PawCursor-windows-${{ matrix.arch }}.exe
           if-no-files-found: error
 
   publish:
@@ -151,7 +182,12 @@ jobs:
         run: |
           set -euo pipefail
           cd artifacts
-          sha256sum Cat-Cursor-macos-universal.zip cat-cursor-windows-x86_64.exe > SHA256SUMS.txt
+          sha256sum \
+            PawCursor-macos-arm64.dmg \
+            PawCursor-macos-x86_64.dmg \
+            PawCursor-windows-x86_64.exe \
+            PawCursor-windows-arm64.exe \
+            > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Create or update GitHub Release
@@ -165,21 +201,27 @@ jobs:
           cat > release-notes.md <<'EOF'
           ## 下载说明
 
-          - **macOS（Apple Silicon / Intel 通用）**：下载 `Cat-Cursor-macos-universal.zip`，解压后双击 `PawCursor.app` 运行（首次打开如提示未签名，可右键选择「打开」或在「系统设置 → 隐私与安全性」中允许）。
-          - **Windows（64 位）**：下载 `cat-cursor-windows-x86_64.exe` 直接运行，或在终端中传入 `--help` 查看命令行选项。
+          - **macOS（Apple Silicon M 系列）**：下载 `PawCursor-macos-arm64.dmg`，双击打开后把 `PawCursor.app` 拖入 `Applications` 即可（首次打开如提示未签名，可在「系统设置 → 隐私与安全性」中点击仍要打开）。
+          - **macOS（Intel 芯片）**：下载 `PawCursor-macos-x86_64.dmg`，同上拖入「应用程序」运行。
+          - **Windows（64 位 x64）**：下载 `PawCursor-windows-x86_64.exe` 直接运行，内置程序图标并支持命令行 `--help`。
+          - **Windows（ARM64）**：下载 `PawCursor-windows-arm64.exe` 直接运行。
           - **校验文件**：见 `SHA256SUMS.txt`。
           EOF
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" \
-              artifacts/Cat-Cursor-macos-universal.zip \
-              artifacts/cat-cursor-windows-x86_64.exe \
+              artifacts/PawCursor-macos-arm64.dmg \
+              artifacts/PawCursor-macos-x86_64.dmg \
+              artifacts/PawCursor-windows-x86_64.exe \
+              artifacts/PawCursor-windows-arm64.exe \
               artifacts/SHA256SUMS.txt \
               --clobber
           else
             gh release create "$TAG" \
-              artifacts/Cat-Cursor-macos-universal.zip \
-              artifacts/cat-cursor-windows-x86_64.exe \
+              artifacts/PawCursor-macos-arm64.dmg \
+              artifacts/PawCursor-macos-x86_64.dmg \
+              artifacts/PawCursor-windows-x86_64.exe \
+              artifacts/PawCursor-windows-arm64.exe \
               artifacts/SHA256SUMS.txt \
               --title "PawCursor ${TAG}" \
               --notes-file release-notes.md \

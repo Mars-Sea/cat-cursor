@@ -141,9 +141,8 @@ cargo run --example sheet -- --nest-styles target/nest_styles.png             # 
 ```
 
 打包产物位于 `dist/`：
-- `dist/PawCursor.app`（macOS 双击运行的菜单栏应用）
-- `dist/cat-cursor-macos`（macOS 命令行可执行文件）
-- `dist/cat-cursor.exe`（Windows 64 位可执行文件，自动优先用本机 `mingw-w64`，未安装时自动通过 Docker/OrbStack 容器交叉编译并缓存）
+- `dist/PawCursor-macos-arm64.dmg` / `dist/PawCursor-macos-x86_64.dmg`（macOS 拖放安装映像，内含带图标的 `PawCursor.app`）
+- `dist/PawCursor-windows-x86_64.exe` / `PawCursor-windows-arm64.exe`（Windows 独立可执行文件，内置程序图标；本地打包自动优先用 `mingw-w64`，未安装时通过 Docker/OrbStack 容器交叉编译并缓存）
 
 ## Windows 验证清单
 
