@@ -1,5 +1,5 @@
 //! What each operating system does its own way. Places are in the units the
-//! desktop itself uses: points on macOS, pixels on Windows.
+//! desktop itself uses: points on macOS, pixels on Windows and Linux.
 
 /// What the mouse and the system are up to, besides where the pointer is.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -23,5 +23,10 @@ mod windows;
 #[cfg(windows)]
 pub use windows::*;
 
-#[cfg(not(any(windows, target_os = "macos")))]
-compile_error!("the cat lives on Windows and macOS only");
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::*;
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+compile_error!("the cat lives on Windows, macOS, and Linux only");

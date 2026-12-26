@@ -5,18 +5,25 @@ use super::*;
 impl Cat {
     pub(super) fn track(&mut self, delta: Vec2, dt: f32) {
         let screen = to_screen(delta, 0.0);
+        let travel = screen.length();
         // A nudge after the cat has settled starts at its current stance,
         // rather than sending it back to the direction of the previous chase.
-        if self.is_repositioning() && screen.length() > 0.15 && !self.resting() {
+        if self.is_repositioning() && travel > 0.15 && !self.resting() {
             self.way = self.heading;
             self.trail = Vec2::ZERO;
         }
-        let rate = screen.length() / dt.max(0.0001);
+        // A large sample during a sweep is not a teleport. Only dash from
+        // rest, and give control back as soon as the pointer keeps moving.
+        if travel > 3.5 {
+            if travel > 480.0 && self.pace < 120.0 && self.dash == 0.0 && !self.held[0] {
+                self.start_dash();
+            } else {
+                self.dash = 0.0;
+            }
+        }
+        let rate = travel / dt.max(0.0001);
         self.pace = ease(self.pace, rate.min(MAX_SPEED), if rate > self.pace { 22.0 } else { 10.0 }, dt);
         self.pointer_vel = self.pointer_vel.lerp(delta / dt.max(0.0001), 1.0 - (-30.0 * dt).exp());
-        if screen.length() > 145.0 && self.dash == 0.0 {
-            self.start_dash();
-        }
         // A short stroke in screen space rejects jitter equally along both axes.
         self.trail = (self.trail * (-6.0 * dt).exp() + screen).clamp_length_max(10.0);
         if self.trail.length() > 3.5 {
@@ -27,7 +34,7 @@ impl Cat {
     pub(super) fn start_dash(&mut self) {
         let distance = to_screen(self.pointer - self.at, 0.0).length();
         if distance > 145.0 {
-            self.dash = (distance * 2.5).clamp(720.0, 14000.0);
+            self.dash = distance * 6.0;
             self.way = (self.pointer - self.at).to_angle();
         }
     }
@@ -57,6 +64,10 @@ impl Cat {
     }
 
     pub(super) fn follow(&mut self, dt: f32) {
+        // Input can enter a stationary animation on the same tick as a jump.
+        if self.stays() || self.dragging {
+            self.dash = 0.0;
+        }
         let before = self.at;
         let gap = self.pointer - self.at;
         let reach = self.manner.motion.follow_distance;
@@ -102,7 +113,7 @@ impl Cat {
             let pull = (dist - reach).max(0.0);
             if self.dash > 0.0 {
                 let speed = self.dash * dist / to_screen(gap, 0.0).length().max(1.0);
-                let step = (speed * dt).min(pull * (1.0 - (-24.0 * dt).exp()));
+                let step = (speed * dt).min(pull * (1.0 - (-44.0 * dt).exp()));
                 self.at += gap.normalize_or_zero() * step;
                 if pull - step < 4.0 {
                     self.dash = 0.0;
@@ -120,6 +131,23 @@ impl Cat {
                 let limit = if stopped || calling { 225.0 } else { mix(165.0, 28.0, smooth(80.0, 360.0, self.pace)) };
                 let shift = residual * (1.0 - (-14.0 * dt).exp());
                 self.at += shift.clamp_length_max(limit * dt);
+            }
+        }
+        if !resting && self.dash == 0.0 {
+            // Keep normal walking and the pet's chosen stand-off intact.
+            // Compress only the extra screen-space lag, smoothly approaching
+            // twice the slack. A shake can play in place within a wider area.
+            let offset = self.pointer - self.at;
+            let distance = offset.length();
+            if distance > reach {
+                let slack = if self.stays() { 30.0 } else { 8.0 };
+                let screen = to_screen(offset, 0.0).length();
+                let lag = screen * (1.0 - reach / distance);
+                if lag > slack {
+                    let excess = lag - slack;
+                    let allowed = slack + slack * (excess / lag);
+                    self.at += offset * ((lag - allowed) / screen);
+                }
             }
         }
         let instant = (self.at - before) / dt.max(0.0001);

@@ -1,29 +1,43 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Download, Github, Plus } from 'lucide-react';
+import { ChevronDown, Download, Github, Plus, Shield, ShieldCheck, Zap } from 'lucide-react';
+import { AdminAuthModal } from './components/AdminAuthModal';
 import { CreatorStudioSection } from './components/CreatorStudioSection';
 import { MarketplaceSection } from './components/MarketplaceSection';
 import { PetDetailModal } from './components/PetDetailModal';
 import { PetOverlayCanvas, type OverlayController } from './components/PetOverlayCanvas';
 import { PetStickerPreview } from './components/PetStickerPreview';
 import { PlaygroundSection } from './components/PlaygroundSection';
-import { SEED_PETS } from './data/seedPets';
-import { decodeTomlShareHash, loadPetSheetBytes } from './engine/petPacker';
-import { WasmPetEngine } from './engine/wasmEngine';
 import {
-  COPY,
+  LINUX_ARM64_APPIMAGE_URL,
+  LINUX_ARM64_DEB_URL,
+  LINUX_X64_APPIMAGE_URL,
+  LINUX_X64_DEB_URL,
   MAC_ARM64_URL,
   MAC_X64_URL,
+  MIRROR_NODES,
   RELEASES_URL,
   REPO_URL,
   WIN_ARM64_URL,
   WIN_X64_URL,
-  type Lang,
-} from './i18n/translations';
+  resolveDownloadUrl,
+  type DownloadChannel,
+} from './config/downloads';
+import { SEED_PETS } from './data/seedPets';
+import { decodeTomlShareHash, loadPetSheetBytes } from './engine/petPacker';
+import { WasmPetEngine } from './engine/wasmEngine';
+import { COPY, type Lang } from './i18n/translations';
 import {
+  AdminAuthError,
+  deleteMarketplacePet,
   downloadPetPack,
+  fetchAdminSession,
   fetchMarketplacePets,
   getLikedIds,
+  loginAdminSession,
+  logoutAdminSession,
   togglePetLike,
+  updateMarketplacePet,
+  type UpdatePetPayload,
 } from './services/marketplace';
 import type { EngineSettings, EngineTelemetry, MarketplacePet, PetActionMeta } from './types/pet';
 
@@ -39,14 +53,22 @@ export function App() {
   });
   const [publishOpen, setPublishOpen] = useState(false);
   const [downloadMenuOpen, setDownloadMenuOpen] = useState(false);
+  const [channelOverride, setChannelOverride] = useState<DownloadChannel | null>(null);
+  const [mirrorIndex, setMirrorIndex] = useState(0);
+  const downloadChannel: DownloadChannel = channelOverride ?? (lang === 'zh' ? 'mirror' : 'direct');
+  const activeMirrorNode = MIRROR_NODES[mirrorIndex] ?? MIRROR_NODES[0];
 
   const [engine, setEngine] = useState<WasmPetEngine | null>(null);
   const [engineError, setEngineError] = useState<string | null>(null);
 
   const [pets, setPets] = useState<MarketplacePet[]>(SEED_PETS);
   const [cloudEnabled, setCloudEnabled] = useState(false);
+  const [adminConfigured, setAdminConfigured] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [adminModalOpen, setAdminModalOpen] = useState(false);
   const [likedIds, setLikedIds] = useState<Set<string>>(() => getLikedIds());
   const [inspectedPet, setInspectedPet] = useState<MarketplacePet | null>(null);
+  const [inspectEditMode, setInspectEditMode] = useState(false);
   const [activeActions, setActiveActions] = useState<PetActionMeta[]>([]);
   const [telemetry, setTelemetry] = useState<EngineTelemetry | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -121,8 +143,27 @@ export function App() {
     let cancelled = false;
     (async () => {
       try {
-        const [eng, market] = await Promise.all([WasmPetEngine.load(), fetchMarketplacePets()]);
+        const [eng, market, adminSession] = await Promise.all([
+          WasmPetEngine.load(),
+          fetchMarketplacePets(),
+          fetchAdminSession(),
+        ]);
         if (cancelled) return;
+
+        setAdminConfigured(adminSession.configured);
+        setIsAdmin(adminSession.authenticated);
+
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('admin') === '1') {
+          setActiveTab('market');
+          if (!adminSession.authenticated) {
+            setAdminModalOpen(true);
+          }
+          params.delete('admin');
+          const nextSearch = params.toString();
+          const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+          window.history.replaceState(null, '', nextUrl);
+        }
 
         let list = market.pets;
         let initialPet = list.find((p) => p.id === 'orange') || list[0];
@@ -237,6 +278,84 @@ export function App() {
     [engine, activatePetInEngine, lang, showToast],
   );
 
+  const handleInspectPet = useCallback((pet: MarketplacePet, editMode = false) => {
+    setInspectEditMode(editMode);
+    setInspectedPet(pet);
+  }, []);
+
+  const handleAdminUnlock = useCallback(
+    async (secret: string) => {
+      if (cloudEnabled) {
+        await loginAdminSession(secret);
+      }
+      setIsAdmin(true);
+      setAdminModalOpen(false);
+      setActiveTab('market');
+      showToast(COPY[lang].admin.unlockedToast);
+    },
+    [cloudEnabled, lang, showToast],
+  );
+
+  const handleAdminLogout = useCallback(async () => {
+    if (cloudEnabled) {
+      await logoutAdminSession();
+    }
+    setIsAdmin(false);
+    setInspectEditMode(false);
+    showToast(COPY[lang].admin.loggedOutToast);
+  }, [cloudEnabled, lang, showToast]);
+
+  const handleUpdatePet = useCallback(
+    async (pet: MarketplacePet, patch: UpdatePetPayload) => {
+      try {
+        const updated = await updateMarketplacePet(pet, patch, cloudEnabled);
+        setPets((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+        setInspectedPet((cur) => (cur?.id === updated.id ? updated : cur));
+        if (engine && settings.petId === updated.id) {
+          await activatePetInEngine(engine, updated);
+        }
+        showToast(COPY[lang].admin.savedToast);
+      } catch (err) {
+        if (err instanceof AdminAuthError) {
+          setIsAdmin(false);
+          setAdminModalOpen(true);
+          showToast(COPY[lang].admin.sessionExpired);
+        }
+        throw err;
+      }
+    },
+    [cloudEnabled, engine, settings.petId, activatePetInEngine, lang, showToast],
+  );
+
+  const handleDeletePet = useCallback(
+    async (pet: MarketplacePet) => {
+      try {
+        await deleteMarketplacePet(pet, cloudEnabled);
+        const remaining = pets.filter((p) => p.id !== pet.id);
+        setPets(remaining);
+        setInspectedPet((cur) => (cur?.id === pet.id ? null : cur));
+        if (settings.petId === pet.id) {
+          const fallback = remaining.find((p) => p.id === 'orange') || remaining[0];
+          if (fallback && engine) {
+            const ok = await activatePetInEngine(engine, fallback);
+            if (ok) setSettings((prev) => ({ ...prev, petId: fallback.id }));
+          }
+        }
+        showToast(COPY[lang].admin.deletedToast);
+      } catch (err) {
+        if (err instanceof AdminAuthError) {
+          setIsAdmin(false);
+          setAdminModalOpen(true);
+          showToast(COPY[lang].admin.sessionExpired);
+        } else {
+          showToast(err instanceof Error ? err.message : 'Delete failed');
+        }
+        throw err;
+      }
+    },
+    [cloudEnabled, pets, settings.petId, engine, activatePetInEngine, lang, showToast],
+  );
+
   const t = COPY[lang];
 
   return (
@@ -321,34 +440,111 @@ export function App() {
               </button>
 
               {downloadMenuOpen && (
-                <div className="absolute right-0 mt-2 w-60 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] py-1 shadow-xl">
+                <div className="absolute right-0 mt-2 w-68 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] py-1 shadow-xl">
+                  <div className="border-b border-[var(--border-hairline)] px-3 py-2">
+                    <div
+                      role="group"
+                      aria-label={t.nav.downloadRoute}
+                      className="grid grid-cols-2 rounded-lg bg-[var(--bg-subtle)] p-0.5 text-xs"
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={downloadChannel === 'mirror'}
+                        onClick={() => setChannelOverride('mirror')}
+                        className={`inline-flex items-center justify-center gap-1 rounded-md px-2 py-1 font-semibold transition-colors duration-150 ${
+                          downloadChannel === 'mirror'
+                            ? 'bg-[var(--bg-surface)] text-[var(--accent)] shadow-xs'
+                            : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        <Zap className="h-3 w-3 shrink-0" />
+                        <span>{t.nav.channelMirror}</span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={downloadChannel === 'direct'}
+                        onClick={() => setChannelOverride('direct')}
+                        className={`rounded-md px-2 py-1 font-semibold transition-colors duration-150 ${
+                          downloadChannel === 'direct'
+                            ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+                            : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        {t.nav.channelDirect}
+                      </button>
+                    </div>
+                    {downloadChannel === 'mirror' && activeMirrorNode && (
+                      <div className="mt-1.5 flex items-center justify-between gap-2 px-0.5 text-[11px] text-[var(--text-secondary)]">
+                        <span className="truncate">
+                          {t.nav.mirrorNode}: {activeMirrorNode.host}
+                        </span>
+                        {MIRROR_NODES.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => setMirrorIndex((i) => (i + 1) % MIRROR_NODES.length)}
+                            className="shrink-0 font-medium text-[var(--accent)] hover:text-[var(--accent-hover)]"
+                          >
+                            {t.nav.switchBackup}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
                   <a
-                    href={MAC_ARM64_URL}
+                    href={resolveDownloadUrl(MAC_ARM64_URL, downloadChannel, mirrorIndex)}
                     onClick={() => setDownloadMenuOpen(false)}
                     className="block px-4 py-2 text-[var(--text-primary)] transition-colors duration-150 hover:bg-[var(--bg-subtle)]"
                   >
                     {t.nav.downloadMacArm}
                   </a>
                   <a
-                    href={MAC_X64_URL}
+                    href={resolveDownloadUrl(MAC_X64_URL, downloadChannel, mirrorIndex)}
                     onClick={() => setDownloadMenuOpen(false)}
                     className="block px-4 py-2 text-[var(--text-primary)] transition-colors duration-150 hover:bg-[var(--bg-subtle)]"
                   >
                     {t.nav.downloadMacIntel}
                   </a>
                   <a
-                    href={WIN_X64_URL}
+                    href={resolveDownloadUrl(WIN_X64_URL, downloadChannel, mirrorIndex)}
                     onClick={() => setDownloadMenuOpen(false)}
                     className="block border-t border-[var(--border-hairline)] px-4 py-2 text-[var(--text-primary)] transition-colors duration-150 hover:bg-[var(--bg-subtle)]"
                   >
                     {t.nav.downloadWinX64}
                   </a>
                   <a
-                    href={WIN_ARM64_URL}
+                    href={resolveDownloadUrl(WIN_ARM64_URL, downloadChannel, mirrorIndex)}
                     onClick={() => setDownloadMenuOpen(false)}
                     className="block px-4 py-2 text-[var(--text-primary)] transition-colors duration-150 hover:bg-[var(--bg-subtle)]"
                   >
                     {t.nav.downloadWinArm}
+                  </a>
+                  <a
+                    href={resolveDownloadUrl(LINUX_X64_APPIMAGE_URL, downloadChannel, mirrorIndex)}
+                    onClick={() => setDownloadMenuOpen(false)}
+                    className="block border-t border-[var(--border-hairline)] px-4 py-2 text-[var(--text-primary)] transition-colors duration-150 hover:bg-[var(--bg-subtle)]"
+                  >
+                    {t.nav.downloadLinuxX64AppImage}
+                  </a>
+                  <a
+                    href={resolveDownloadUrl(LINUX_X64_DEB_URL, downloadChannel, mirrorIndex)}
+                    onClick={() => setDownloadMenuOpen(false)}
+                    className="block px-4 py-2 text-[var(--text-primary)] transition-colors duration-150 hover:bg-[var(--bg-subtle)]"
+                  >
+                    {t.nav.downloadLinuxX64Deb}
+                  </a>
+                  <a
+                    href={resolveDownloadUrl(LINUX_ARM64_APPIMAGE_URL, downloadChannel, mirrorIndex)}
+                    onClick={() => setDownloadMenuOpen(false)}
+                    className="block px-4 py-2 text-[var(--text-primary)] transition-colors duration-150 hover:bg-[var(--bg-subtle)]"
+                  >
+                    {t.nav.downloadLinuxArmAppImage}
+                  </a>
+                  <a
+                    href={resolveDownloadUrl(LINUX_ARM64_DEB_URL, downloadChannel, mirrorIndex)}
+                    onClick={() => setDownloadMenuOpen(false)}
+                    className="block px-4 py-2 text-[var(--text-primary)] transition-colors duration-150 hover:bg-[var(--bg-subtle)]"
+                  >
+                    {t.nav.downloadLinuxArmDeb}
                   </a>
                   <a
                     href={RELEASES_URL}
@@ -379,6 +575,8 @@ export function App() {
         {activeTab === 'play' ? (
           <PlaygroundSection
             lang={lang}
+            downloadChannel={downloadChannel}
+            mirrorIndex={mirrorIndex}
             engine={engine}
             engineError={engineError}
             pets={pets}
@@ -397,10 +595,15 @@ export function App() {
             pets={pets}
             activePetId={activePet.id}
             likedIds={likedIds}
+            isAdmin={isAdmin}
             onTryPet={handleSelectPet}
             onDownloadPet={handleDownloadPet}
             onToggleLike={handleToggleLike}
-            onInspectPet={setInspectedPet}
+            onInspectPet={handleInspectPet}
+            onDeletePet={handleDeletePet}
+            onAdminLogout={() => {
+              void handleAdminLogout();
+            }}
           />
         )}
       </main>
@@ -419,15 +622,37 @@ export function App() {
               cat-cursor-xi.vercel.app
             </a>
           </span>
-          <a
-            href={REPO_URL}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex shrink-0 items-center gap-1.5 font-medium text-[var(--text-primary)] hover:text-[var(--accent)]"
-          >
-            <Github className="h-3.5 w-3.5" />
-            <span>{t.footer.github}</span>
-          </a>
+          <div className="flex shrink-0 items-center gap-3">
+            <a
+              href={REPO_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex shrink-0 items-center gap-1.5 font-medium text-[var(--text-primary)] hover:text-[var(--accent)]"
+            >
+              <Github className="h-3.5 w-3.5" />
+              <span>{t.footer.github}</span>
+            </a>
+            <button
+              type="button"
+              onClick={() => setAdminModalOpen(true)}
+              title={isAdmin ? t.footer.adminActive : t.footer.admin}
+              aria-label={isAdmin ? t.footer.adminActive : t.footer.admin}
+              className={`inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 transition-colors duration-150 ${
+                isAdmin
+                  ? 'bg-[var(--success-soft)] px-2 font-medium text-[var(--success)]'
+                  : 'text-[var(--text-secondary)]/55 hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {isAdmin ? (
+                <>
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  <span className="text-xs">{t.footer.adminActive}</span>
+                </>
+              ) : (
+                <Shield className="h-3.5 w-3.5" />
+              )}
+            </button>
+          </div>
         </div>
       </footer>
 
@@ -436,9 +661,28 @@ export function App() {
         lang={lang}
         engine={engine}
         pet={inspectedPet}
-        onClose={() => setInspectedPet(null)}
+        isAdmin={isAdmin}
+        initialEditMode={inspectEditMode}
+        onClose={() => {
+          setInspectedPet(null);
+          setInspectEditMode(false);
+        }}
         onTryPet={handleSelectPet}
         onDownloadPet={handleDownloadPet}
+        onUpdatePet={handleUpdatePet}
+        onDeletePet={handleDeletePet}
+      />
+
+      {/* Admin Unlock / Status Modal */}
+      <AdminAuthModal
+        open={adminModalOpen}
+        lang={lang}
+        cloudEnabled={cloudEnabled}
+        adminConfigured={adminConfigured}
+        isAdmin={isAdmin}
+        onClose={() => setAdminModalOpen(false)}
+        onUnlock={handleAdminUnlock}
+        onLogout={handleAdminLogout}
       />
 
       {/* On-Demand Publish & Validator Modal */}

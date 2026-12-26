@@ -222,3 +222,82 @@ fn genuine_double_clicks_keep_both_contacts() {
         assert_eq!(paws, sequence);
     }
 }
+
+#[test]
+fn fast_sweeps_and_reversals_keep_the_pointer_within_reach() {
+    for hz in [30, 60, 120, 144] {
+        let dt = 1.0 / hz as f32;
+        for speed in [1200., 3600., 6000., 9600., 18000.] {
+            for axis in [Vec2::X, Vec2::Y, Vec2::new(0.8, -0.6)] {
+                for drag in [false, true] {
+                    let mut cat = Cat::new(Vec2::ZERO);
+                    let mut input = Input::default();
+                    input.buttons[0] = drag;
+                    cat.update(dt, input);
+                    for i in 0..hz {
+                        input.pointer += axis * (speed * dt * if i < hz / 2 { 1. } else { -1. });
+                        cat.update(dt, input);
+                        let gap = input.pointer.distance(cat.screen());
+                        // An isolated jump can begin a dash, but a second moving sample
+                        // must pick up the chase, even at low refresh rates.
+                        if i > 0 {
+                            assert!(gap < 53., "{hz} Hz, {speed}/s, {axis}, drag={drag}, frame {i}: {gap}");
+                        }
+                    }
+                    for _ in 0..(hz + 14) / 15 {
+                        cat.update(dt, input);
+                    }
+                    assert!(cat.screen().distance(input.pointer) < 39.);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn chasing_resumes_when_a_jump_turns_into_a_sweep() {
+    let mut cat = Cat::new(Vec2::ZERO);
+    cat.update(1. / 60., Input::at(Vec2::X * 900.));
+    for i in 1..=12 {
+        let point = Vec2::X * (900. + i as f32 * 160.);
+        cat.update(1. / 60., Input::at(point));
+        assert!(point.distance(cat.screen()) < 53.);
+    }
+}
+
+#[test]
+fn a_shake_does_not_strand_the_pet_across_the_screen() {
+    use cat_cursor::signals::Shake;
+    for shake in [Shake::Gentle, Shake::Hard] {
+        let mut cat = Cat::new(Vec2::ZERO);
+        cat.update(1. / 60., Input { shake: Some(shake), ..Default::default() });
+        for i in 1..=20 {
+            let point = Vec2::X * (i as f32 * 60.);
+            cat.update(1. / 60., Input::at(point));
+            assert!(cat.screen().distance(point) < 100.);
+        }
+        assert!(cat.dizzy.max(cat.purr) > 0.1);
+    }
+}
+
+#[test]
+fn a_fast_drag_respects_the_pets_own_follow_distance() {
+    use cat_cursor::pet::Manner;
+    for reach in [24.0, 64.0] {
+        let mut manner = Manner::default();
+        manner.motion.follow_distance = reach;
+        let mut cat = Cat::new(Vec2::ZERO);
+        cat.set_manner(manner.into());
+        let dt = 1. / 60.;
+        let mut input = Input { buttons: [true, false, false], ..Default::default() };
+        cat.update(dt, input);
+        input.pointer.x = 850.;
+        cat.update(dt, input);
+        let gap = input.pointer.x - cat.screen().x;
+        assert!((reach..=reach + 16.).contains(&gap), "{gap} at {reach}");
+        for _ in 0..12 {
+            cat.update(dt, input);
+        }
+        assert!((input.pointer.x - cat.screen().x - reach).abs() < 0.5);
+    }
+}

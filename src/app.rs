@@ -588,17 +588,19 @@ impl App {
             Activity::Asleep => 1.0 / 12.0,
         };
         let since = (now - scene.drawn).as_secs_f64();
-        if since >= every || !scene.cat_stage.shown {
-            // Un-hide before drawing if toggled back on via "显示小猫" so macOS Metal is not `Occluded`.
-            if !scene.cat_stage.shown {
-                let at = scene.cat.screen().as_dvec2() * scene.unit;
-                let pixels = platform::pixels(&scene.cat_stage.window);
-                let exact = (at - ANCHOR.as_dvec2() * scene.unit) * pixels;
-                scene.cat_stage.move_to(exact.floor() / pixels);
-                scene.cat_stage.show(true);
-            }
+        let fast_follow = pointer_moved && !scene.cat.is_resting_in_nest() && scene.cat.speed > 360.0;
+        let at = scene.cat.screen().as_dvec2() * scene.unit;
+        let redraw = since >= every || !scene.cat_stage.shown;
+        // On high-refresh displays, move the last rendered pose between
+        // animation frames. Also position before showing an occluded surface.
+        if !scene.cat_stage.shown || (fast_follow && !redraw) {
+            let pixels = platform::pixels(&scene.cat_stage.window);
+            let corner = at - ANCHOR.as_dvec2() * scene.unit;
+            scene.cat_stage.move_to((corner * pixels).floor() / pixels);
+            scene.cat_stage.show(true);
+        }
+        if redraw {
             let figure = self.pet.figure(&scene.cat, &scene.player);
-            let at = scene.cat.screen().as_dvec2() * scene.unit;
             let drawn = scene.cat_stage.draw(&scene.renderer, &figure, at, ANCHOR, scene.unit);
             if drawn == Drawn::Yes {
                 if scene.cat.activity() == Activity::Moving && since < 0.5 {
@@ -607,7 +609,7 @@ impl App {
                 scene.drawn = now;
             }
         }
-        let wait = if pointer_moved && scene.dot_wanted {
+        let wait = if fast_follow || (pointer_moved && scene.dot_wanted) {
             1.0 / scene.refresh.min(120.0)
         } else if pointer_moved && scene.cat.is_resting_in_nest() {
             // Poll pointer smoothly at 60 Hz while moving in rest mode so wake-up swipes feel instant,

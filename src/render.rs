@@ -213,10 +213,17 @@ impl Renderer {
             .iter()
             .find(|f| matches!(f, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Rgba8Unorm))
             .ok_or_else(|| error("no plain 8-bit format"))?;
-        use wgpu::CompositeAlphaMode::{PostMultiplied, PreMultiplied};
-        let alpha_mode = [PreMultiplied, PostMultiplied]
-            .into_iter()
+        use wgpu::CompositeAlphaMode::{Inherit, PostMultiplied, PreMultiplied};
+        let preferred: &[wgpu::CompositeAlphaMode] = if cfg!(target_os = "linux") {
+            &[PreMultiplied, PostMultiplied, Inherit]
+        } else {
+            &[PreMultiplied, PostMultiplied]
+        };
+        let alpha_mode = preferred
+            .iter()
+            .copied()
             .find(|m| caps.alpha_modes.contains(m))
+            .or_else(|| cfg!(target_os = "linux").then(|| caps.alpha_modes.first().copied()).flatten())
             .ok_or_else(|| error("no transparent windows"))?;
         let mut config = surface
             .get_default_config(&self.adapter, size, size)

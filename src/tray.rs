@@ -122,11 +122,13 @@ impl Tray {
             &PredefinedMenuItem::separator(),
             &quit,
         ])?;
-        let icon = TrayIconBuilder::new()
+        let builder = TrayIconBuilder::new()
             .with_menu(Box::new(menu))
             .with_tooltip("PawCursor")
-            .with_icon(portrait(renderer, pet)?)
-            .build()?;
+            .with_icon(portrait(renderer, pet)?);
+        #[cfg(target_os = "linux")]
+        let builder = builder.with_id("pawcursor").with_title("PawCursor");
+        let icon = builder.build()?;
         // Another app may have the shortcut; the menu still works then.
         let keys = GlobalHotKeyManager::new()
             .ok()

@@ -67,13 +67,20 @@ impl Clip {
         let start = self.row as usize * 8 + self.column as usize;
         start..start + self.frames as usize
     }
+    fn length(&self) -> f32 {
+        let n = self.frames as usize;
+        let duration =
+            |i: usize| self.durations.as_ref().map_or_else(|| 1000. / self.fps.unwrap_or(10.), |d| f32::from(d[i]));
+        let reverse = if self.playback == Playback::PingPong { n.saturating_sub(2) } else { 0 };
+        (0..n).chain((1..1 + reverse).rev()).map(duration).sum()
+    }
     fn frame(&self, mut ms: f32) -> Option<usize> {
         let n = self.frames as usize;
         let duration =
             |i: usize| self.durations.as_ref().map_or_else(|| 1000. / self.fps.unwrap_or(10.), |d| f32::from(d[i]));
         let reverse = if self.playback == Playback::PingPong { n.saturating_sub(2) } else { 0 };
         let indices = || (0..n).chain((1..1 + reverse).rev());
-        let length = indices().map(duration).sum::<f32>();
+        let length = self.length();
         if ms >= length {
             match self.playback {
                 Playback::Once => return None,
@@ -133,7 +140,8 @@ impl Library {
             }
         }
         for (event, binding) in &self.events {
-            if !["idle", "move_left", "move_right"].contains(&event.as_str())
+            if !["idle", "move_left", "move_right", "walk_left", "walk_right", "run_left", "run_right"]
+                .contains(&event.as_str())
                 && !Trigger::ALL.iter().any(|t| t.name() == event)
             {
                 return Err(format!("unknown sprite event {event}"));
@@ -157,6 +165,7 @@ impl Library {
 pub(super) struct PlaybackState {
     active: Option<(String, String, f32)>,
     previous_state: Option<&'static str>,
+    running: bool,
     variant: BTreeMap<String, usize>,
     pub(super) cell: Option<(usize, Option<[f32; 2]>)>,
 }
@@ -211,10 +220,25 @@ impl Player {
             let i = self.clips.variant.get(key).copied().unwrap_or_default() % names.len();
             lib.animations[&names[i]].priority
         };
-        let base = if bound(state) {
+        if c.speed > 180. {
+            self.clips.running = true;
+        } else if c.speed < 120. {
+            self.clips.running = false;
+        }
+        let running = self.clips.running;
+        let directional = match (state, running) {
+            ("move_left", true) => Some("run_left"),
+            ("move_left", false) => Some("walk_left"),
+            ("move_right", true) => Some("run_right"),
+            ("move_right", false) => Some("walk_right"),
+            _ => None,
+        };
+        let base = if let Some(key) = directional.filter(|k| bound(k)) {
+            Some(key)
+        } else if bound(state) {
             Some(state)
-        } else if matches!(state, "move_left" | "move_right") && bound(if c.speed > 180. { "run" } else { "walk" }) {
-            Some(if c.speed > 180. { "run" } else { "walk" })
+        } else if matches!(state, "move_left" | "move_right") && bound(if running { "run" } else { "walk" }) {
+            Some(if running { "run" } else { "walk" })
         } else if bound("idle") && (lib.base_rows == 0 || self.row == Row::Idle) {
             Some("idle")
         } else {
@@ -225,27 +249,23 @@ impl Player {
             .filter(|&&on| c.fired(on) && !matches!(on, Drag | Loading | InNest | NestStart) && bound(on.name()))
             .max_by_key(|on| priority(on.name()))
             .map(|on| (on.name(), priority(on.name())));
-        let hold = |key: &str| {
+        let is_gait = |key: &str| {
             matches!(
                 key,
-                "idle"
-                    | "standing"
-                    | "sitting"
-                    | "lying"
-                    | "sleeping"
-                    | "walk"
-                    | "run"
-                    | "move_left"
-                    | "move_right"
-                    | "drag"
-                    | "loading"
-                    | "in_nest"
-                    | "nest_start"
+                "walk" | "run" | "move_left" | "move_right" | "walk_left" | "walk_right" | "run_left" | "run_right"
             )
+        };
+        let hold = |key: &str| {
+            is_gait(key)
+                || matches!(
+                    key,
+                    "idle" | "standing" | "sitting" | "lying" | "sleeping" | "drag" | "loading" | "in_nest" | "nest_start"
+                )
         };
         let p = &mut self.clips;
         let changed = p.previous_state.replace(state) != Some(state);
         p.cell = None;
+        let mut carried_phase = None;
         if let Some((key, name, t)) = &mut p.active {
             *t += dt * 1000.;
             let clip = lib.animations.get(name);
@@ -256,6 +276,12 @@ impl Player {
                 || (!c.is_resting_in_nest() && key == "nest_arrive")
                 || (c.is_dragging() && key == "left_click")
             {
+                if is_gait(key)
+                    && base.is_some_and(is_gait)
+                    && let Some(len) = clip.map(Clip::length).filter(|&l| l > 0.)
+                {
+                    carried_phase = Some((*t % len) / len);
+                }
                 p.active = None;
             }
         }
@@ -268,7 +294,11 @@ impl Player {
         if let Some(key) = select {
             let names = lib.events[key].names();
             let n = p.variant.entry(key.to_owned()).or_default();
-            p.active = Some((key.to_owned(), names[*n % names.len()].clone(), 0.));
+            let next_name = names[*n % names.len()].clone();
+            let start = carried_phase
+                .filter(|_| is_gait(key))
+                .map_or(0., |phase| phase * lib.animations[&next_name].length());
+            p.active = Some((key.to_owned(), next_name, start));
             *n = n.wrapping_add(1);
         }
         if let Some((_, id, t)) = &p.active {
@@ -284,6 +314,67 @@ impl Player {
 mod tests {
     use super::*;
     use crate::{cat::Input, pet::Pet};
+
+    #[test]
+    fn directional_gaits_follow_speed_and_keep_phase_on_turns() {
+        let data = r#"{"displayName":"Dog","spritesheetPath":"dog.png","catCursor":{
+            "version":2,"animations":{
+                "idle":{"row":0,"frames":1},
+                "left":{"row":0,"frames":2,"fps":10,"playback":"loop"},
+                "right":{"row":0,"column":2,"frames":2,"durations":[200,200],"playback":"loop"},
+                "fast_left":{"row":1,"frames":2,"playback":"loop"},
+                "fast_right":{"row":1,"column":2,"frames":2,"playback":"loop"}
+            },
+            "events":{"idle":"idle","move_left":"idle","walk":"idle","run":"idle",
+                "walk_left":"left","walk_right":"right","run_left":"fast_left","run_right":"fast_right"}
+        }}"#;
+        let p = Pet::from_sheet("dog", data, &blocks(2, None)).unwrap();
+        let mut player = Player::default();
+        let mut c = Cat::new(Vec2::ZERO);
+        c.set_manner(p.manner.clone());
+        c.speed = 90.;
+        player.play_clips(&c, 0.);
+        player.play_clips(&c, 0.26);
+        assert_eq!(player.clip_name(), Some("right"));
+        assert_eq!(player.clips.cell.unwrap().0, 3);
+        player.leftward = true;
+        player.play_clips(&c, 0.01);
+        assert_eq!(player.clip_name(), Some("left"));
+        assert_eq!(player.clips.cell.unwrap().0, 1);
+
+        let mut input = Input::at(Vec2::ZERO);
+        for (speed, name) in [(320., "fast_right"), (150., "fast_right"), (65., "right"),
+                              (-320., "fast_left"), (-65., "left"), (0., "idle")] {
+            for _ in 0..90 {
+                input.pointer.x += speed / 60.;
+                c.update(1. / 60., input);
+                player.step(&c, 1. / 60.);
+            }
+            assert_eq!(player.clip_name(), Some(name), "speed {speed}");
+        }
+    }
+
+    #[test]
+    fn missing_directional_clips_preserve_the_previous_fallback_order() {
+        let data = r#"{"displayName":"Dog","spritesheetPath":"dog.png","catCursor":{
+            "version":2,"animations":{
+                "idle":{"row":0,"frames":1},"west":{"row":0,"frames":1},
+                "slow":{"row":0,"frames":1},"fast":{"row":0,"frames":1}
+            },"events":{"idle":"idle","move_left":"west","walk":"slow","run":"fast"}
+        }}"#;
+        let p = Pet::from_sheet("dog", data, &blocks(1, None)).unwrap();
+        let mut c = Cat::new(Vec2::ZERO);
+        c.set_manner(p.manner.clone());
+        let mut player = Player::default();
+        for (left, speed, expected) in [(true, 80., "west"), (true, 250., "west"),
+                                        (false, 80., "slow"), (false, 250., "fast")] {
+            player.leftward = left;
+            c.speed = speed;
+            player.play_clips(&c, 0.01);
+            assert_eq!(player.clip_name(), Some(expected));
+        }
+    }
+
     #[test]
     fn standalone_sheet_uses_its_own_idle_anchor_priority_and_variants() {
         let data = r#"{"displayName":"Mail","spritesheetPath":"mail.png","catCursor":{

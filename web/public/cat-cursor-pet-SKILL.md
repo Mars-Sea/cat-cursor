@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 PawCursor 让桌面角色跟随指针，回应点击、摇晃、停留等事件。每个角色是一个只含数据的文件夹。**先想清楚它是谁，再决定它怎么回应。** 触发名规定何时播放，角色的身体、经历和性格决定画面里发生什么。
 
-程序位置：不确定。macOS 一般在 `/Applications/PawCursor.app/Contents/MacOS/cat-cursor`（旧版为 `Cat Cursor.app`），Windows 是用户放 `cat-cursor.exe` 的地方；找不到就问用户。
+程序位置：不确定。macOS 一般在 `/Applications/PawCursor.app/Contents/MacOS/cat-cursor`（旧版为 `Cat Cursor.app`），Windows 是用户放 `PawCursor-windows-*.exe` 的地方，Linux `.deb` 安装后在 `/usr/bin/pawcursor`（或用户放 `.AppImage` 的地方）；找不到就问用户。
 
 下文用 `cat-cursor` 代表这个程序，用「文件夹」代指实际角色目录。路径里有空格时记得加引号。
 

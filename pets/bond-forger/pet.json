@@ -1,0 +1,579 @@
+{
+  "id": "bond-forger",
+  "displayName": "邦德·福杰",
+  "description": "慢慢踱步，指针加速时会跑起来的大白狗。右键叫他歪头听，中键看看他预见了什么。",
+  "voice": "BORF!",
+  "scale": 1.04,
+  "spritesheetPath": "spritesheet.png",
+  "nest": {
+    "style": "cushion",
+    "outer": "#48645C",
+    "inner": "#829D87",
+    "accent": "#E3B663",
+    "badge": "bone",
+    "scale": 1.12
+  },
+  "catCursor": {
+    "version": 2,
+    "baseRows": 9,
+    "responses": {
+      "volume": "overlay"
+    },
+    "anchor": [
+      96,
+      191
+    ],
+    "propAnchor": [
+      88,
+      87
+    ],
+    "habits": {
+      "sit_after": 6,
+      "lie_after": 16,
+      "sleep_after": 32
+    },
+    "motion": {
+      "inertia": 1.17,
+      "bounce": 0.76,
+      "follow_distance": 47
+    },
+    "feedback": {
+      "prop": "bone",
+      "accent": "#EABA57",
+      "purr": false,
+      "hearts": true,
+      "sounds": {
+        "meow": "off",
+        "mew": "off",
+        "purr": "off"
+      },
+      "effects": {
+        "shake": "hearts",
+        "nest_arrive": "leaves"
+      },
+      "event_sounds": {
+        "left_click": "pat",
+        "shake": "brush"
+      }
+    },
+    "animations": {
+      "watch": {
+        "row": 9,
+        "column": 2,
+        "frames": 16,
+        "durations": [
+          780,
+          250,
+          300,
+          440,
+          90,
+          190,
+          300,
+          440,
+          110,
+          150,
+          500,
+          190,
+          210,
+          250,
+          330,
+          510
+        ],
+        "playback": "loop",
+        "priority": 1
+      },
+      "stroll": {
+        "row": 11,
+        "column": 2,
+        "frames": 16,
+        "durations": [
+          75,
+          75,
+          75,
+          75,
+          75,
+          75,
+          75,
+          75,
+          75,
+          75,
+          75,
+          75,
+          75,
+          75,
+          75,
+          75
+        ],
+        "playback": "loop",
+        "priority": 1
+      },
+      "paw": {
+        "row": 13,
+        "column": 2,
+        "frames": 5,
+        "durations": [
+          55,
+          65,
+          105,
+          70,
+          55
+        ],
+        "playback": "once",
+        "priority": 4
+      },
+      "hello": {
+        "row": 13,
+        "column": 7,
+        "frames": 5,
+        "durations": [
+          60,
+          65,
+          150,
+          80,
+          65
+        ],
+        "playback": "once",
+        "priority": 4
+      },
+      "borf": {
+        "row": 3,
+        "column": 0,
+        "frames": 8,
+        "durations": [
+          55,
+          65,
+          80,
+          170,
+          75,
+          85,
+          125,
+          75
+        ],
+        "playback": "once",
+        "priority": 5
+      },
+      "listen": {
+        "row": 14,
+        "column": 4,
+        "frames": 9,
+        "durations": [
+          65,
+          75,
+          85,
+          145,
+          360,
+          110,
+          120,
+          95,
+          100
+        ],
+        "playback": "once",
+        "priority": 4
+      },
+      "premonition": {
+        "row": 15,
+        "column": 5,
+        "frames": 9,
+        "durations": [
+          55,
+          45,
+          85,
+          110,
+          165,
+          290,
+          80,
+          115,
+          145
+        ],
+        "playback": "once",
+        "priority": 4
+      },
+      "settle": {
+        "row": 16,
+        "column": 6,
+        "frames": 6,
+        "durations": [
+          80,
+          85,
+          105,
+          95,
+          115,
+          120
+        ],
+        "playback": "once",
+        "priority": 0
+      },
+      "patient": {
+        "row": 17,
+        "column": 4,
+        "frames": 16,
+        "durations": [
+          500,
+          380,
+          350,
+          560,
+          105,
+          230,
+          310,
+          460,
+          115,
+          160,
+          390,
+          470,
+          105,
+          110,
+          230,
+          360
+        ],
+        "playback": "loop",
+        "priority": 1
+      },
+      "down": {
+        "row": 19,
+        "column": 4,
+        "frames": 6,
+        "durations": [
+          115,
+          110,
+          105,
+          105,
+          120,
+          135
+        ],
+        "playback": "once",
+        "priority": 0
+      },
+      "guard": {
+        "row": 20,
+        "column": 2,
+        "frames": 12,
+        "durations": [
+          620,
+          330,
+          410,
+          440,
+          120,
+          220,
+          320,
+          460,
+          275,
+          420,
+          350,
+          310
+        ],
+        "playback": "loop",
+        "priority": 1
+      },
+      "doze": {
+        "row": 6,
+        "column": 0,
+        "frames": 8,
+        "durations": [
+          170,
+          130,
+          160,
+          135,
+          110,
+          100,
+          155,
+          200
+        ],
+        "playback": "once",
+        "priority": 1
+      },
+      "dream": {
+        "row": 21,
+        "column": 6,
+        "frames": 16,
+        "durations": [
+          400,
+          300,
+          310,
+          290,
+          300,
+          370,
+          320,
+          450,
+          420,
+          340,
+          270,
+          130,
+          100,
+          195,
+          315,
+          410
+        ],
+        "playback": "loop",
+        "priority": 1
+      },
+      "alert": {
+        "row": 23,
+        "column": 6,
+        "frames": 3,
+        "durations": [
+          55,
+          70,
+          80
+        ],
+        "playback": "once",
+        "priority": 0
+      },
+      "cuddle": {
+        "row": 24,
+        "column": 1,
+        "frames": 10,
+        "durations": [
+          80,
+          95,
+          105,
+          140,
+          140,
+          155,
+          135,
+          140,
+          110,
+          125
+        ],
+        "playback": "once",
+        "priority": 5
+      },
+      "dazed": {
+        "row": 25,
+        "column": 3,
+        "frames": 12,
+        "durations": [
+          60,
+          65,
+          70,
+          90,
+          110,
+          120,
+          160,
+          230,
+          200,
+          205,
+          120,
+          165
+        ],
+        "playback": "once",
+        "priority": 7
+      },
+      "scent": {
+        "row": 26,
+        "column": 7,
+        "frames": 6,
+        "durations": [
+          65,
+          85,
+          115,
+          95,
+          115,
+          90
+        ],
+        "playback": "once",
+        "priority": 4
+      },
+      "sniff": {
+        "row": 7,
+        "column": 0,
+        "frames": 6,
+        "durations": [
+          60,
+          65,
+          95,
+          80,
+          100,
+          80
+        ],
+        "playback": "once",
+        "priority": 3
+      },
+      "fetch": {
+        "row": 27,
+        "column": 5,
+        "frames": 6,
+        "durations": [
+          145,
+          130,
+          150,
+          170,
+          140,
+          145
+        ],
+        "playback": "loop",
+        "priority": 1
+      },
+      "toss": {
+        "row": 28,
+        "column": 3,
+        "frames": 4,
+        "durations": [
+          65,
+          85,
+          95,
+          80
+        ],
+        "playback": "once",
+        "priority": 3
+      },
+      "waiting": {
+        "row": 8,
+        "column": 0,
+        "frames": 10,
+        "durations": [
+          260,
+          130,
+          170,
+          210,
+          420,
+          125,
+          140,
+          180,
+          190,
+          430
+        ],
+        "playback": "loop",
+        "priority": 1
+      },
+      "quiet": {
+        "row": 28,
+        "column": 7,
+        "frames": 4,
+        "durations": [
+          85,
+          115,
+          325,
+          665
+        ],
+        "playback": "once",
+        "priority": 1
+      },
+      "brake": {
+        "row": 29,
+        "column": 3,
+        "frames": 4,
+        "durations": [
+          50,
+          75,
+          75,
+          75
+        ],
+        "playback": "once",
+        "priority": 0
+      },
+      "foresight": {
+        "row": 15,
+        "column": 5,
+        "frames": 9,
+        "durations": [
+          55,
+          45,
+          85,
+          110,
+          165,
+          290,
+          80,
+          115,
+          145
+        ],
+        "playback": "once",
+        "priority": 6
+      },
+      "speak": {
+        "row": 3,
+        "column": 0,
+        "frames": 8,
+        "durations": [
+          60,
+          70,
+          95,
+          235,
+          125,
+          110,
+          140,
+          360
+        ],
+        "playback": "once",
+        "priority": 1
+      },
+      "ready": {
+        "row": 29,
+        "column": 7,
+        "frames": 1,
+        "durations": [
+          50
+        ],
+        "playback": "once",
+        "priority": 1
+      },
+      "gallop_east": {
+        "row": 1,
+        "column": 0,
+        "frames": 8,
+        "durations": [
+          85,
+          85,
+          85,
+          85,
+          85,
+          85,
+          85,
+          155
+        ],
+        "playback": "loop"
+      },
+      "gallop_west": {
+        "row": 2,
+        "column": 0,
+        "frames": 8,
+        "durations": [
+          85,
+          85,
+          85,
+          85,
+          85,
+          85,
+          85,
+          155
+        ],
+        "playback": "loop"
+      }
+    },
+    "events": {
+      "idle": "watch",
+      "standing": "watch",
+      "walk": "stroll",
+      "left_click": [
+        "paw",
+        "hello"
+      ],
+      "double_click": "borf",
+      "right_click": "listen",
+      "middle_click": "premonition",
+      "sit_down": "settle",
+      "sitting": "patient",
+      "lie_down": "down",
+      "lying": "guard",
+      "fall_asleep": "doze",
+      "nest_arrive": "doze",
+      "sleeping": "dream",
+      "in_nest": "dream",
+      "wake": "alert",
+      "nest_leave": "alert",
+      "shake": "cuddle",
+      "hard_shake": "dazed",
+      "long_press": "scent",
+      "scroll_down": "scent",
+      "scroll_up": "sniff",
+      "drag": "fetch",
+      "drag_end": "toss",
+      "loading": "waiting",
+      "mute": "quiet",
+      "sudden_stop": "brake",
+      "multi_click": "foresight",
+      "volume": "speak",
+      "move_start": "ready",
+      "nest_start": "gallop_east"
+    }
+  }
+}

@@ -79,7 +79,7 @@ fn write_resource(out: &mut Vec<u8>, type_id: u16, name_id: u16, data: &[u8]) {
     push_u32(out, 0); // Version
     push_u32(out, 0); // Characteristics
     out.extend_from_slice(data);
-    while out.len() % 4 != 0 {
+    while !out.len().is_multiple_of(4) {
         out.push(0);
     }
 }

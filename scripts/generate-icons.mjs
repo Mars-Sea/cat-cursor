@@ -95,5 +95,11 @@ const winPngs = winSizes.map((size) => {
 const icoOut = path.join(iconDir, 'app.ico');
 fs.writeFileSync(icoOut, buildIco(winPngs));
 
+// 3. Export Linux desktop icon PNG (256x256, full-bleed rounded square)
+const linuxPngOut = path.join(iconDir, 'pawcursor-256.png');
+fs.copyFileSync(winBase, linuxPngOut);
+
 fs.rmSync(tmp, { recursive: true, force: true });
-console.log(`Generated:\n  ${icnsOut} (${fs.statSync(icnsOut).size} bytes)\n  ${icoOut} (${fs.statSync(icoOut).size} bytes)`);
+console.log(
+  `Generated:\n  ${icnsOut} (${fs.statSync(icnsOut).size} bytes)\n  ${icoOut} (${fs.statSync(icoOut).size} bytes)\n  ${linuxPngOut} (${fs.statSync(linuxPngOut).size} bytes)`,
+);

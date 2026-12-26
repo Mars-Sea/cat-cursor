@@ -5,7 +5,7 @@
 >
 > 本仓库仅为重新实现的个人原型项目。如果你喜欢这只小猫，**强烈建议前往 [cat-cursor-xi.vercel.app](https://cat-cursor-xi.vercel.app/) 付费支持原作者**，鼓励优秀的原创设计与开发。
 
-一只代替鼠标箭头的小猫，支持 Windows 10/11 和 macOS。目前是原型。
+一只代替鼠标箭头的小猫，支持 macOS、Windows 10/11 和 Linux（X11 / Xorg）。目前是原型。
 
 - 内置黑猫和橘猫，大小可调；也可以安装自己做的宠物（见下）。
 - 只代替箭头。文本、手形、缩放等光标保持系统原样。
@@ -24,14 +24,14 @@
 | 轻轻摇晃鼠标 | 呼噜，冒爱心 |
 | 用力摇晃鼠标 | 转晕摔倒 |
 | 调音量 | 调高时大声张嘴，调低时轻声叫，静音时保留画面。连续调节会延长动作 |
-| 等待加载 | 坐下，额头上转圈。Windows 看忙碌光标，macOS 看正在启动的应用 |
+| 等待加载 | 坐下，额头上转圈。Windows 与 Linux 看忙碌光标，macOS 看正在启动的应用 |
 | 不动 6、13、40 秒 | 坐下、趴下、睡觉 |
 | 坐着待一会儿 | 偶尔侧过身伸个懒腰 |
 | 选择「回窝休息」 | 跑到屏幕角落的窝里睡觉。点击、拖动和滚动都不会唤醒。再次左右快滑（需开启手势）或在菜单中取消「回窝休息」即可唤醒 |
 
 托盘中的「动作音效」「拖动时玩毛线球」「左右快滑回窝」默认关闭，选择会保存。开启快滑回窝后，连续快速水平甩动可切换休息状态，关闭时水平甩动也能逗猫。拖动期间暂停识别摇晃手势。
 
-macOS 和 Windows 会读取默认输出设备的音量和静音状态，系统滑块调节也能触发。能读到音量时显示音量条。部分 HDMI 等设备没有软件音量控制，在系统能送达媒体键事件时只提示按键，收不到事件时无法显示变化。程序不会改动系统音量。音效包括猫叫、拍爪、翻滚、摔倒、呼噜和打盹。
+macOS、Windows 和 Linux（PipeWire / PulseAudio）会读取默认输出设备的音量和静音状态，系统滑块调节也能触发。能读到音量时显示音量条。部分 HDMI 等设备没有软件音量控制，在系统能送达媒体键事件时只提示按键，收不到事件时无法显示变化。程序不会改动系统音量。音效包括猫叫、拍爪、翻滚、摔倒、呼噜和打盹。
 
 每个关节都挂在一根弹簧上，姿势之间是弹过去的，不是切换的。走路和奔跑是真实的步态，脚下有各自的影子。
 
@@ -48,6 +48,7 @@ macOS 和 Windows 会读取默认输出设备的音量和静音状态，系统�
 
 - macOS：`~/Library/Application Support/Cat Cursor/pets/`
 - Windows：`%APPDATA%\Cat Cursor\pets\`
+- Linux：`~/.local/share/pawcursor/pets/`（遵循 `$XDG_DATA_HOME`）
 
 每个子文件夹的名字就是宠物 id（小写英文和连字符，例如 `red-panda`），新建、修改或删除文件夹后，正在运行的程序一秒内就会认出来。有问题的宠物在菜单里显示为「id（格式有误）」且不能选；正在用的宠物被改坏时，会继续用上一个能读的版本。程序启动时如果设置里的宠物不见了，会退回黑猫。
 
@@ -71,7 +72,7 @@ macOS 和 Windows 会读取默认输出设备的音量和静音状态，系统�
 三种用法：
 
 1. **粘贴到任意 AI 对话**：托盘图标 → 宠物 → 复制 AI 提示词，粘贴进去，再说想要什么宠物、什么颜色、点击和抚摸时各做什么动作。
-2. **装成 AI 技能**：托盘图标 → 宠物 → 导出 AI 技能，会把 `SKILL.md` 写到 `~/Library/Application Support/Cat Cursor/skill/cat-cursor-pet/`（Windows 是 `%APPDATA%\Cat Cursor\skill\cat-cursor-pet\`）并打开上一层 `skill` 文件夹，把它复制或链接到代理的技能目录即可；也可以直接安装到指定目录：
+2. **装成 AI 技能**：托盘图标 → 宠物 → 导出 AI 技能，会把 `SKILL.md` 写到 `~/Library/Application Support/Cat Cursor/skill/cat-cursor-pet/`（Windows 为 `%APPDATA%\Cat Cursor\skill\cat-cursor-pet\`，Linux 为 `~/.local/share/pawcursor/skill/cat-cursor-pet/`）并打开上一层 `skill` 文件夹，把它复制或链接到代理的技能目录即可；也可以直接安装到指定目录：
 
    ```sh
    ./target/release/cat-cursor --install-skill ~/.claude/skills
@@ -85,7 +86,7 @@ macOS 和 Windows 会读取默认输出设备的音量和静音状态，系统�
 
 托盘图标里可以换宠物、调大小、隐藏小猫、回窝休息、切换模式或退出。`Ctrl+Alt+C`（macOS 是 `⌃⌥C`）显示或隐藏小猫。
 
-在菜单里选的设置会保存到 `%APPDATA%\Cat Cursor\settings.txt`（macOS 是 `~/Library/Application Support/Cat Cursor/settings.txt`）。命令行选项只影响这一次运行：
+在菜单里选的设置会保存到 `%APPDATA%\Cat Cursor\settings.txt`（macOS 为 `~/Library/Application Support/Cat Cursor/settings.txt`，Linux 为 `~/.local/share/pawcursor/settings.txt`）。命令行选项只影响这一次运行：
 
 | 选项 | 作用 |
 |---|---|
@@ -120,7 +121,7 @@ macOS 和 Windows 会读取默认输出设备的音量和静音状态，系统�
 | `src/sprite.rs` | 精灵图包的解码、帧播放和状态映射 |
 | `src/figure.rs`、`src/figure.wgsl` | 把骨骼画成宠物：躯干、四肢、头、耳朵、尾巴、花纹、部件和表情；与具体配色无关 |
 | `src/preview.rs` | 把宠物画成多姿势预览图，供 `--preview` 和示例工具共用 |
-| `src/render.rs` | 用 wgpu 绘制（Metal、Direct3D 12） |
+| `src/render.rs` | 用 wgpu 绘制（Metal、Direct3D 12、Vulkan / OpenGL ES） |
 | `src/platform/` | 各系统的窗口、鼠标、光标、打开文件夹和剪贴板 |
 | `src/app.rs`、`src/tray.rs`、`src/settings.rs` | 主循环、托盘和快捷键、设置 |
 | `src/pets.rs`、`src/skill.rs`、`src/cli.rs` | 宠物库和热更新、内嵌的 AI 技能、命令行工具 |
@@ -140,9 +141,16 @@ cargo run --example sheet -- --nest-styles target/nest_styles.png             # 
 ./scripts/package.sh                                                          # 同时打包 macOS 和 Windows 到 dist/
 ```
 
-打包产物位于 `dist/`：
-- `dist/PawCursor-macos-arm64.dmg` / `dist/PawCursor-macos-x86_64.dmg`（macOS 拖放安装映像，内含带图标的 `PawCursor.app`）
-- `dist/PawCursor-windows-x86_64.exe` / `PawCursor-windows-arm64.exe`（Windows 独立可执行文件，内置程序图标；本地打包自动优先用 `mingw-w64`，未安装时通过 Docker/OrbStack 容器交叉编译并缓存）
+打包产物位于 `dist/`（GitHub Releases 自动发布全平台构建）：
+- `PawCursor-macos-arm64.dmg` / `PawCursor-macos-x86_64.dmg`（macOS 拖放安装映像，内含带图标的 `PawCursor.app`）
+- `PawCursor-windows-x86_64.exe` / `PawCursor-windows-arm64.exe`（Windows 独立可执行文件，内置程序图标；本地打包自动优先用 `mingw-w64`，未安装时通过 Docker/OrbStack 容器交叉编译并缓存）
+- `PawCursor-linux-x86_64.AppImage` / `PawCursor-linux-arm64.AppImage`（Linux 通用便携 AppImage，`chmod +x` 后即可运行）
+- `PawCursor-linux-x86_64.deb` / `PawCursor-linux-arm64.deb`（Ubuntu / Debian 安装包，`sudo apt install ./PawCursor-linux-*.deb`）
+
+### Linux 桌面说明
+
+- **完整支持 X11 / Xorg 会话**（Ubuntu / Debian / Fedora / Arch / Mint / KDE Plasma X11 / XFCE 等）：支持透明置顶穿透覆盖层、XInput2 全局点击与滚轮、XFixes 智能隐藏箭头与忙碌检测、PipeWire / PulseAudio 音量反馈与音效，以及零 GTK 依赖的纯 Rust StatusNotifierItem 系统托盘。
+- **Wayland 提示**：Wayland 的安全隔离不允许普通应用全局读取鼠标坐标或隐藏系统光标，若在 Wayland 下通过 XWayland 启动，部分跨窗口交互会受限。建议在登录界面切换为 X11 / Xorg 会话以获得完整体验（`--check`、`--simulate`、`--preview`、`--install` 等命令行工具在任意会话均可使用）。
 
 ## Windows 验证清单
 

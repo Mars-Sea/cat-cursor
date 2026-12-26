@@ -249,3 +249,147 @@ export async function downloadPetPack(pet: MarketplacePet, cloudEnabled: boolean
 
   return pet.downloads + 1;
 }
+
+export class AdminAuthError extends Error {
+  constructor(message = 'Admin authentication required.') {
+    super(message);
+    this.name = 'AdminAuthError';
+  }
+}
+
+export interface AdminSessionStatus {
+  configured: boolean;
+  authenticated: boolean;
+  apiAvailable: boolean;
+}
+
+export async function fetchAdminSession(): Promise<AdminSessionStatus> {
+  try {
+    const res = await fetch('/api/admin/session', {
+      method: 'GET',
+      credentials: 'same-origin',
+    });
+    if (!res.ok) {
+      return { configured: false, authenticated: false, apiAvailable: false };
+    }
+    const data = (await res.json()) as { configured?: boolean; authenticated?: boolean };
+    return {
+      configured: Boolean(data.configured),
+      authenticated: Boolean(data.authenticated),
+      apiAvailable: true,
+    };
+  } catch {
+    return { configured: false, authenticated: false, apiAvailable: false };
+  }
+}
+
+export async function loginAdminSession(secret: string): Promise<void> {
+  const res = await fetch('/api/admin/session', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ secret }),
+  });
+  const data = (await res.json().catch(() => ({}))) as { error?: string; authenticated?: boolean };
+  if (!res.ok || !data.authenticated) {
+    throw new Error(data.error || `Login failed (${res.status})`);
+  }
+}
+
+export async function logoutAdminSession(): Promise<void> {
+  try {
+    await fetch('/api/admin/session', {
+      method: 'DELETE',
+      credentials: 'same-origin',
+    });
+  } catch {
+    // Ignore network error on logout
+  }
+}
+
+export interface UpdatePetPayload {
+  name?: string;
+  author?: string;
+  description?: string;
+  voice?: string;
+  nestStyle?: string;
+  gait?: string;
+  actionsCount?: number;
+  tomlText?: string;
+  sheetJson?: string;
+  previewBase64?: string | null;
+}
+
+export async function updateMarketplacePet(
+  pet: MarketplacePet,
+  patch: UpdatePetPayload,
+  cloudEnabled: boolean,
+): Promise<MarketplacePet> {
+  if (cloudEnabled) {
+    const res = await fetch(`/api/pets/${encodeURIComponent(pet.id)}`, {
+      method: 'PATCH',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: patch.name,
+        author: patch.author,
+        description: patch.description,
+        voice: patch.voice,
+        nestStyle: patch.nestStyle,
+        gait: patch.gait,
+        actionsCount: patch.actionsCount,
+        tomlText: patch.tomlText,
+        sheetJson: patch.sheetJson,
+        previewBase64: patch.previewBase64 ?? undefined,
+      }),
+    });
+    const data = (await res.json().catch(() => ({}))) as { pet?: MarketplacePet; error?: string };
+    if (res.status === 401) {
+      throw new AdminAuthError(data.error || 'Admin session expired.');
+    }
+    if (!res.ok || !data.pet) {
+      throw new Error(data.error || `Update failed (${res.status})`);
+    }
+    return data.pet;
+  }
+
+  const updated: MarketplacePet = {
+    ...pet,
+    name: patch.name?.trim() || pet.name,
+    author: patch.author?.trim() || 'Community',
+    description: patch.description !== undefined ? patch.description.trim() : pet.description,
+    voice: patch.voice || pet.voice,
+    nestStyle: patch.nestStyle || pet.nestStyle,
+    gait: patch.gait || pet.gait,
+    actionsCount: patch.actionsCount ?? pet.actionsCount,
+    tomlText: patch.tomlText ?? pet.tomlText,
+    sheetJson: patch.sheetJson ?? pet.sheetJson,
+    previewUrl: patch.previewBase64 ?? pet.previewUrl,
+  };
+  const nextList = readLocalPets().map((item) => (item.id === pet.id ? updated : item));
+  writeLocalPets(nextList);
+  return updated;
+}
+
+export async function deleteMarketplacePet(
+  pet: MarketplacePet,
+  cloudEnabled: boolean,
+): Promise<void> {
+  if (cloudEnabled) {
+    const res = await fetch(`/api/pets/${encodeURIComponent(pet.id)}`, {
+      method: 'DELETE',
+      credentials: 'same-origin',
+    });
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    if (res.status === 401) {
+      throw new AdminAuthError(data.error || 'Admin session expired.');
+    }
+    if (!res.ok) {
+      throw new Error(data.error || `Delete failed (${res.status})`);
+    }
+    return;
+  }
+
+  const nextList = readLocalPets().filter((item) => item.id !== pet.id);
+  writeLocalPets(nextList);
+}

@@ -33,12 +33,17 @@ pub fn size_from(text: &str) -> Option<u32> {
 
 /// Where the app keeps what the user has.
 pub fn folder() -> Option<PathBuf> {
-    let base = if cfg!(windows) {
-        PathBuf::from(env::var_os("APPDATA")?)
+    if cfg!(windows) {
+        Some(PathBuf::from(env::var_os("APPDATA")?).join("Cat Cursor"))
+    } else if cfg!(target_os = "macos") {
+        Some(PathBuf::from(env::var_os("HOME")?).join("Library/Application Support/Cat Cursor"))
     } else {
-        PathBuf::from(env::var_os("HOME")?).join("Library/Application Support")
-    };
-    Some(base.join("Cat Cursor"))
+        let base = env::var_os("XDG_DATA_HOME")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| Some(PathBuf::from(env::var_os("HOME")?).join(".local/share")))?;
+        Some(base.join("pawcursor"))
+    }
 }
 
 fn path() -> Option<PathBuf> {

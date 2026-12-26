@@ -12,14 +12,20 @@ import {
   VolumeX,
 } from 'lucide-react';
 import {
-  COPY,
+  LINUX_ARM64_APPIMAGE_URL,
+  LINUX_ARM64_DEB_URL,
+  LINUX_X64_APPIMAGE_URL,
+  LINUX_X64_DEB_URL,
   MAC_ARM64_URL,
   MAC_X64_URL,
+  MIRROR_NODES,
   RELEASES_URL,
   WIN_ARM64_URL,
   WIN_X64_URL,
-  type Lang,
-} from '../i18n/translations';
+  resolveDownloadUrl,
+  type DownloadChannel,
+} from '../config/downloads';
+import { COPY, type Lang } from '../i18n/translations';
 import type { WasmPetEngine } from '../engine/wasmEngine';
 import type { EngineSettings, EngineTelemetry, MarketplacePet, PetActionMeta } from '../types/pet';
 import type { OverlayController } from './PetOverlayCanvas';
@@ -27,6 +33,8 @@ import { PetStickerPreview } from './PetStickerPreview';
 
 interface Props {
   lang: Lang;
+  downloadChannel: DownloadChannel;
+  mirrorIndex: number;
   engine: WasmPetEngine | null;
   engineError: string | null;
   pets: MarketplacePet[];
@@ -39,7 +47,7 @@ interface Props {
   onUpdateSettings: (patch: Partial<EngineSettings>) => void;
 }
 
-type PlatformTarget = 'mac-arm' | 'mac-x64' | 'win-x64' | 'win-arm' | 'other';
+type PlatformTarget = 'mac-arm' | 'mac-x64' | 'win-x64' | 'win-arm' | 'linux-x64' | 'linux-arm' | 'other';
 
 function detectInitialPlatform(): PlatformTarget {
   if (typeof navigator === 'undefined') return 'other';
@@ -48,11 +56,16 @@ function detectInitialPlatform(): PlatformTarget {
   if (ua.includes('win')) {
     return ua.includes('arm64') || ua.includes('aarch64') ? 'win-arm' : 'win-x64';
   }
+  if (ua.includes('linux') && !ua.includes('android')) {
+    return ua.includes('arm64') || ua.includes('aarch64') ? 'linux-arm' : 'linux-x64';
+  }
   return 'other';
 }
 
 export function PlaygroundSection({
   lang,
+  downloadChannel,
+  mirrorIndex,
   engine,
   engineError,
   pets,
@@ -87,13 +100,15 @@ export function PlaygroundSection({
             setPlatform(arch === 'x86' ? 'mac-x64' : 'mac-arm');
           } else if (os.includes('win')) {
             setPlatform(arch === 'arm' ? 'win-arm' : 'win-x64');
+          } else if (os.includes('linux') && !os.includes('android')) {
+            setPlatform(arch === 'arm' ? 'linux-arm' : 'linux-x64');
           }
         })
         .catch(() => {});
     }
   }, []);
 
-  const primaryDownloadUrl =
+  const directDownloadUrl =
     platform === 'mac-arm'
       ? MAC_ARM64_URL
       : platform === 'mac-x64'
@@ -102,7 +117,23 @@ export function PlaygroundSection({
           ? WIN_ARM64_URL
           : platform === 'win-x64'
             ? WIN_X64_URL
-            : RELEASES_URL;
+            : platform === 'linux-arm'
+              ? LINUX_ARM64_APPIMAGE_URL
+              : platform === 'linux-x64'
+                ? LINUX_X64_APPIMAGE_URL
+                : RELEASES_URL;
+  const linuxDebDirectUrl =
+    platform === 'linux-arm'
+      ? LINUX_ARM64_DEB_URL
+      : platform === 'linux-x64'
+        ? LINUX_X64_DEB_URL
+        : null;
+  const hasPlatformBinary = directDownloadUrl !== RELEASES_URL;
+  const primaryDownloadUrl = resolveDownloadUrl(directDownloadUrl, downloadChannel, mirrorIndex);
+  const mirrorDownloadUrl = resolveDownloadUrl(directDownloadUrl, 'mirror', mirrorIndex);
+  const backupMirrorIndex = MIRROR_NODES.length > 1 ? (mirrorIndex + 1) % MIRROR_NODES.length : -1;
+  const backupMirrorUrl =
+    backupMirrorIndex >= 0 ? resolveDownloadUrl(directDownloadUrl, 'mirror', backupMirrorIndex) : null;
   const primaryDownloadLabel =
     platform === 'mac-arm'
       ? t.ctaMacArm
@@ -112,7 +143,11 @@ export function PlaygroundSection({
           ? t.ctaWinArm
           : platform === 'win-x64'
             ? t.ctaWinX64
-            : t.ctaDefault;
+            : platform === 'linux-arm'
+              ? t.ctaLinuxArm
+              : platform === 'linux-x64'
+                ? t.ctaLinuxX64
+                : t.ctaDefault;
 
   const isResting = Boolean(telemetry?.isResting);
 
@@ -174,7 +209,7 @@ export function PlaygroundSection({
       <div className="mx-auto max-w-4xl text-center">
         <h1 className="hero-display text-balance text-[var(--text-primary)]">{t.title}</h1>
         <p className="type-sm mt-4 text-[var(--text-secondary)]">{t.subtitle}</p>
-        <div className="mt-6">
+        <div className="mt-6 flex flex-col items-center gap-2">
           <a
             href={primaryDownloadUrl}
             className="inline-flex items-center gap-2 rounded-full bg-[var(--accent)] px-6 py-3 type-body font-semibold text-white shadow-sm transition-colors duration-150 hover:bg-[var(--accent-hover)]"
@@ -182,6 +217,40 @@ export function PlaygroundSection({
             <Download className="h-4 w-4" />
             <span>{primaryDownloadLabel}</span>
           </a>
+          {hasPlatformBinary && (
+            <div className="type-sm flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[var(--text-secondary)]">
+              <span>{downloadChannel === 'mirror' ? t.viaMirror : t.viaDirect}</span>
+              <span aria-hidden="true">·</span>
+              <a
+                href={downloadChannel === 'mirror' ? directDownloadUrl : mirrorDownloadUrl}
+                className="font-medium text-[var(--text-primary)] underline decoration-[var(--border-strong)] underline-offset-4 transition-colors duration-150 hover:text-[var(--accent)]"
+              >
+                {downloadChannel === 'mirror' ? t.altDirectLink : t.altMirrorLink}
+              </a>
+              {linuxDebDirectUrl && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <a
+                    href={resolveDownloadUrl(linuxDebDirectUrl, downloadChannel, mirrorIndex)}
+                    className="font-medium text-[var(--text-primary)] underline decoration-[var(--border-strong)] underline-offset-4 transition-colors duration-150 hover:text-[var(--accent)]"
+                  >
+                    {t.altDebLink}
+                  </a>
+                </>
+              )}
+              {downloadChannel === 'mirror' && backupMirrorUrl && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <a
+                    href={backupMirrorUrl}
+                    className="font-medium text-[var(--text-secondary)] underline decoration-[var(--border-strong)] underline-offset-4 transition-colors duration-150 hover:text-[var(--accent)]"
+                  >
+                    {t.backupMirrorLink}
+                  </a>
+                </>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
