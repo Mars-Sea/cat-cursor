@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Download, Github, Plus, Shield, ShieldCheck, Zap } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, Download, Github, Plus, Shield, ShieldCheck, Zap } from 'lucide-react';
 import { AdminAuthModal } from './components/AdminAuthModal';
 import { CreatorStudioSection } from './components/CreatorStudioSection';
 import { MarketplaceSection } from './components/MarketplaceSection';
@@ -610,7 +610,7 @@ export function App() {
 
       {/* Minimal 1-Line Footer */}
       <footer className="border-t border-[var(--border-hairline)] bg-[var(--bg-surface)]">
-        <div className="mx-auto flex h-11 max-w-6xl items-center justify-between gap-4 px-5 type-sm text-[var(--text-secondary)] sm:px-8">
+        <div className="mx-auto flex h-11 max-w-6xl items-center justify-between gap-3 px-4 type-sm text-[var(--text-secondary)] sm:gap-4 sm:px-8">
           <span className="truncate">
             {t.footer.attribution}{' '}
             <a
@@ -622,15 +622,40 @@ export function App() {
               cat-cursor-xi.vercel.app
             </a>
           </span>
-          <div className="flex shrink-0 items-center gap-3">
+          <div className="flex shrink-0 items-center gap-2.5 sm:gap-3">
+            <a
+              href={t.footer.nopeUrl}
+              target="_blank"
+              rel="noreferrer"
+              aria-label={t.footer.nopeAriaLabel}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-page)] py-0.5 pl-1 pr-2.5 text-xs text-[var(--text-primary)] transition-colors duration-150 hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent-hover)]"
+            >
+              <img
+                src="/nope-icon.png"
+                alt=""
+                width={18}
+                height={18}
+                loading="lazy"
+                decoding="async"
+                className="h-[18px] w-[18px] shrink-0 rounded-[4px] ring-1 ring-black/8"
+              />
+              <span className="font-semibold">{t.footer.nopeName}</span>
+              <span className="hidden font-normal text-[var(--text-secondary)] md:inline">
+                · {t.footer.nopeTag}
+              </span>
+              <ArrowUpRight className="h-3 w-3 shrink-0 opacity-60" />
+            </a>
+            <span aria-hidden="true" className="h-3.5 w-px shrink-0 bg-[var(--border-hairline)]" />
             <a
               href={REPO_URL}
               target="_blank"
               rel="noreferrer"
+              title={t.footer.github}
+              aria-label={t.footer.github}
               className="inline-flex shrink-0 items-center gap-1.5 font-medium text-[var(--text-primary)] hover:text-[var(--accent)]"
             >
               <Github className="h-3.5 w-3.5" />
-              <span>{t.footer.github}</span>
+              <span className="hidden sm:inline">{t.footer.github}</span>
             </a>
             <button
               type="button"

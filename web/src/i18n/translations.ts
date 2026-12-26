@@ -154,6 +154,10 @@ export const COPY = {
       github: 'GitHub',
       admin: '管理',
       adminActive: '管理中',
+      nopeName: '别闹 Nope',
+      nopeTag: 'iOS 短信过滤',
+      nopeUrl: 'https://nope.hailab.dev/',
+      nopeAriaLabel: '别闹 Nope · iOS 本地短信拦截与垃圾短信过滤',
     },
     admin: {
       title: '站长管理模式',
@@ -326,6 +330,10 @@ export const COPY = {
       github: 'GitHub',
       admin: 'Admin',
       adminActive: 'Admin On',
+      nopeName: 'Nope',
+      nopeTag: 'iOS SMS Filter',
+      nopeUrl: 'https://nope.hailab.dev/en',
+      nopeAriaLabel: 'Nope · On-device AI SMS spam filter for iOS',
     },
     admin: {
       title: 'Admin Mode',

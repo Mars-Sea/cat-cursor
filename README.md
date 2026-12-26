@@ -174,3 +174,10 @@ cargo run --example sheet -- --nest-styles target/nest_styles.png             # 
 猫的样子和动作源自原作者 **[cat-cursor-xi.vercel.app](https://cat-cursor-xi.vercel.app/)** 的创意，并同时参考了 [brocketdesign/cat-cursor](https://github.com/brocketdesign/cat-cursor) 的做法重新实现：关节弹簧、挤压拉伸、逐个关键帧设计的动作、边走边追上指针再回头看向用户。代码、颜色、形状都是自己写的，没有复制它们的代码、图片或声音。
 
 两个来源都没有写明许可证。自己用没有问题；公开或商用之前，建议先取得原作者同意，或者把外观换成自己的设计。如果你喜欢这个创意，欢迎前往 [cat-cursor-xi.vercel.app](https://cat-cursor-xi.vercel.app/) 付费支持原作者。
+
+## 许可证
+
+本仓库的原创源代码（桌面端、WASM 引擎与 Web 端）采用 **[GNU Affero General Public License v3.0 (AGPL-3.0-only)](./LICENSE)** 开源发布。
+
+- 修改后对外分发或部署网络服务（包括 Web 端与社区宠物市场服务）时，需遵守 AGPL-3.0 条款公开对应源代码。
+- 该许可证仅覆盖本仓库原创代码，不代表对第三方灵感设计或仓库中第三方动漫二创素材（如 `pets/bond-forger/`）授予额外权利。
