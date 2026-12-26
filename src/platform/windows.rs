@@ -1,4 +1,6 @@
 use super::Signals;
+use cat_cursor::volume::{Change, Volume};
+mod output;
 use glam::{DVec2, dvec2};
 use std::{
     os::windows::process::CommandExt,
@@ -249,31 +251,57 @@ fn current_cursor() -> HCURSOR {
     }
 }
 
-pub struct Senses;
+pub struct Senses {
+    volume: output::Watch,
+    fallback: Option<(std::time::Instant, Change)>,
+    keys: [bool; 3],
+    last_key: Option<std::time::Instant>,
+}
 
 impl Senses {
     pub fn new() -> Self {
         thread::spawn(watch_wheel);
-        Senses
+        Senses { volume: output::watch(), fallback: None, keys: [false; 3], last_key: None }
     }
 
     pub fn read(&mut self) -> Signals {
         // SAFETY: none of these calls takes a pointer to our memory. The key
         // states are of the physical buttons, so swapped ones swap here.
         unsafe {
-            let held = |key: u16| GetAsyncKeyState(key.into()) < 0;
+            // The high bit means held. The low bit can also catch a short tap between polls.
+            let pressed = |key: u16| GetAsyncKeyState(key.into()) != 0;
             let swapped = GetSystemMetrics(SM_SWAPBUTTON) != 0;
             let (left, right) = if swapped { (VK_RBUTTON, VK_LBUTTON) } else { (VK_LBUTTON, VK_RBUTTON) };
             let current = current_cursor();
             let is = |id| !current.is_null() && current == LoadCursorW(null_mut(), id);
+            let mut volume = self.volume.events.try_iter().last();
+            let now = std::time::Instant::now();
+            for (i, (key, change)) in
+                [(VK_VOLUME_UP, Change::Up), (VK_VOLUME_DOWN, Change::Down), (VK_VOLUME_MUTE, Change::ToggleMute)]
+                    .into_iter()
+                    .enumerate()
+            {
+                let state = GetAsyncKeyState(key.into());
+                let repeat = i != 2 && self.last_key.is_none_or(|last| now.duration_since(last).as_millis() >= 140);
+                if state != 0 && (!self.keys[i] || repeat) {
+                    self.last_key = Some(now);
+                    self.fallback = Some((now, change));
+                }
+                self.keys[i] = state < 0;
+            }
+            if volume.is_some() {
+                self.fallback = None;
+            } else if let Some((pressed, change)) = self.fallback
+                && now.duration_since(pressed).as_millis() >= 100
+            {
+                volume = Some(Volume::key(change));
+                self.fallback = None;
+            }
             Signals {
-                buttons: [held(left), held(right), held(VK_MBUTTON)],
+                buttons: [pressed(left), pressed(right), pressed(VK_MBUTTON)],
                 scroll: SCROLL_DELTA.swap(0, Ordering::Relaxed) as f32 / 100.0,
                 loading: is(IDC_APPSTARTING) || is(IDC_WAIT),
-                // The low bit tells of a press since the last look.
-                volume: [VK_VOLUME_UP, VK_VOLUME_DOWN, VK_VOLUME_MUTE]
-                    .into_iter()
-                    .any(|key| GetAsyncKeyState(key.into()) != 0),
+                volume,
             }
         }
     }

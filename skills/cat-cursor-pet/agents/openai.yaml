@@ -1,7 +1,7 @@
 interface:
-  display_name: "Cat Cursor Pet"
-  short_description: "为 Cat Cursor 制作、修改、预览与安装桌面宠物。"
-  default_prompt: "Use $cat-cursor-pet to create or edit a pet for Cat Cursor."
+  display_name: "PawCursor Pet"
+  short_description: "为 PawCursor 桌面角色设计外形和个性动作，支持预览与安装。"
+  default_prompt: "用 $cat-cursor-pet 为 PawCursor 制作或修改桌面角色，让动作体现它的性格。"
 
 policy:
   allow_implicit_invocation: false

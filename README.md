@@ -1,4 +1,9 @@
-# Cat Cursor
+# PawCursor（爪爪光标）
+
+> [!IMPORTANT]
+> **致谢与声明**：本项目的核心创意、小猫外观风格与交互动作灵感均源自原作者的作品 **[cat-cursor-xi.vercel.app](https://cat-cursor-xi.vercel.app/)**，在此向原作者致以诚挚感谢！
+>
+> 本仓库仅为重新实现的个人原型项目。如果你喜欢这只小猫，**强烈建议前往 [cat-cursor-xi.vercel.app](https://cat-cursor-xi.vercel.app/) 付费支持原作者**，鼓励优秀的原创设计与开发。
 
 一只代替鼠标箭头的小猫，支持 Windows 10/11 和 macOS。目前是原型。
 
@@ -11,29 +16,33 @@
 
 | 你做的事 | 猫的反应 |
 |---|---|
-| 移动鼠标 | 走或跑过去 |
-| 左键、右键 | 伸左爪、右爪 |
+| 移动鼠标 | 先看向目标，再转身跟上。快移时跑，停稳后回头看你 |
+| 左键、右键 | 伸左爪、右爪，支持连拍。macOS 上按住 Control 单击也算右键 |
 | 中键 | 两只爪子一起拍 |
-| 按住左键拖动 | 伸懒腰 |
+| 按住左键拖动 | 伸爪，松开时收爪。可选抓住毛线球，松手后球落地弹跳 |
 | 滚轮 | 团成球打滚 |
 | 轻轻摇晃鼠标 | 呼噜，冒爱心 |
 | 用力摇晃鼠标 | 转晕摔倒 |
-| 调音量 | 叫一声 MEOW（没有声音）。Windows 上只认键盘音量键 |
+| 调音量 | 调高时大声张嘴，调低时轻声叫，静音时保留画面。连续调节会延长动作 |
 | 等待加载 | 坐下，额头上转圈。Windows 看忙碌光标，macOS 看正在启动的应用 |
 | 不动 6、13、40 秒 | 坐下、趴下、睡觉 |
 | 坐着待一会儿 | 偶尔侧过身伸个懒腰 |
-| 左右快滑 | 回右下角的专属窝睡觉，再滑或点一下醒来 |
+| 选择「回窝休息」 | 跑到屏幕角落的窝里睡觉。点击、拖动和滚动都不会唤醒。再次左右快滑（需开启手势）或在菜单中取消「回窝休息」即可唤醒 |
+
+托盘中的「动作音效」「拖动时玩毛线球」「左右快滑回窝」默认关闭，选择会保存。开启快滑回窝后，连续快速水平甩动可切换休息状态，关闭时水平甩动也能逗猫。拖动期间暂停识别摇晃手势。
+
+macOS 和 Windows 会读取默认输出设备的音量和静音状态，系统滑块调节也能触发。能读到音量时显示音量条。部分 HDMI 等设备没有软件音量控制，在系统能送达媒体键事件时只提示按键，收不到事件时无法显示变化。程序不会改动系统音量。音效包括猫叫、拍爪、翻滚、摔倒、呼噜和打盹。
 
 每个关节都挂在一根弹簧上，姿势之间是弹过去的，不是切换的。走路和奔跑是真实的步态，脚下有各自的影子。
 
-装了自己的宠物后，上表中的点击、摇晃、调音量、闲着时的反应以及走路/奔跑的附加动作，都可以由宠物里的 `[[actions]]` 改写；休息快慢、姿势和回窝时的专属窝（`[nest]`）也都可以按宠物单独定制。滚轮、拖动和加载是内置的，可以用 `[poses]` 微调姿势。
+可以为每只宠物设计点击、连点、拖动、滚动、加载、音量、休息和回窝时的反应。骨骼包用 `[[actions]]` 编排动作和附件，用 `[responses]` 继承、替换、叠加或关闭事件表现，还能调整跟随距离、步态和小习惯。两种包都可以定制窝、道具、特效和内置音效。旧包无需迁移。
 
 ## 宠物
 
 宠物是一个文件夹，里面只有数据，没有代码。支持两种：
 
 - **骨骼包**：一个 `pet.toml`。适合四足动物，用参数描述外形、耳朵、尾巴、配色、花纹、立体部件、习惯和休息姿势，用关键帧写任意自定义动作。内置黑猫和橘猫也是这种格式。
-- **精灵图包**：一个 `pet.json` 加一张透明底的精灵图。和 Codex 自定义宠物是同一种格式，`~/.codex/pets/` 里的文件夹可以直接装。动作是固定的 9 行（或 11 行带 16 个朝向）：站立、左右走/跑、挥手、跳、失败、等待、滚动、检查；点击、摇晃、滚轮、加载等会映射到这些状态。
+- **精灵图包**：一个 `pet.json` 加一张透明底的精灵图。和 Codex 自定义宠物是同一种格式，`~/.codex/pets/` 里的文件夹可以直接装。标准包保留 9 行或带 16 个朝向的 11 行。可选的 Cat Cursor 专用 `catCursor.version = 2` 扩展支持给事件单独配置动画、变体、每帧时长和定位点。
 
 装好的宠物放在：
 
@@ -48,6 +57,7 @@
 
 ```sh
 ./target/release/cat-cursor --check examples/pets/shiba
+./target/release/cat-cursor --simulate examples/pets/shiba idle
 ./target/release/cat-cursor --preview examples/pets/shiba target/shiba.png
 ./target/release/cat-cursor --install examples/pets/shiba
 ```
@@ -90,8 +100,9 @@
 | 选项 | 作用 |
 |---|---|
 | `--pets` | 列出内置和已安装的宠物，坏掉的会标出来 |
+| `--simulate PET SCENARIO` | 用模拟输入查看触发和播放时间线，可选 `idle`、`sleep-cycle`、`rapid-click`、`drag`、`nest`、`interactions`，最长 180 秒 |
 | `--check PET` | 检查宠物；写错的字段名、颜色格式或 TOML 语法直接指出位置，其余取值问题一次列全 |
-| `--preview PET OUT.png [ACTION]` | 把宠物画成一张总览图（含专属窝），单独看窝（传 `nest`），或看某个动作的过程（触发名，或它在文件里的序号，从 1 数起） |
+| `--preview PET OUT.png [ACTION]` | 把宠物画成一张总览图（含专属窝），单独看窝（传 `nest`）、预览音量反馈（传 `volume`，宠物自定义动作优先），或看某个动作的过程（触发名，或它在文件里的序号，从 1 数起），扩展图集用 `clip:片段名` |
 | `--install PET` | 检查后复制到 pets 文件夹，已有同名宠物则更新 |
 | `--install-skill FOLDER` | 把 AI 技能写到 `FOLDER/cat-cursor-pet/SKILL.md` |
 | `--skill` | 打印 AI 提示词/技能全文 |
@@ -102,6 +113,8 @@
 | 文件 | 内容 |
 |---|---|
 | `src/cat.rs` | 行为：跟随、休息、反应和宠物自定义动作的调度，与系统无关 |
+| `src/cat/motion.rs`、`src/cat/yarn.rs` | 转向、追赶、步态切换和毛线球运动 |
+| `src/volume.rs`、`src/sound.rs` | 音量事件和可选音效，使用 Sound 生成并剪辑的音效位于 `assets/audio/` |
 | `src/pose.rs` | 骨骼、弹簧、姿势、步态和内置动作的关键帧 |
 | `src/pet.rs` | 宠物文件格式（`pet.toml`、`pet.json`）、校验和打开 |
 | `src/sprite.rs` | 精灵图包的解码、帧播放和状态映射 |
@@ -128,7 +141,7 @@ cargo run --example sheet -- --nest-styles target/nest_styles.png             # 
 ```
 
 打包产物位于 `dist/`：
-- `dist/Cat Cursor.app`（macOS 双击运行的菜单栏应用）
+- `dist/PawCursor.app`（macOS 双击运行的菜单栏应用）
 - `dist/cat-cursor-macos`（macOS 命令行可执行文件）
 - `dist/cat-cursor.exe`（Windows 64 位可执行文件，自动优先用本机 `mingw-w64`，未安装时自动通过 Docker/OrbStack 容器交叉编译并缓存）
 
@@ -151,6 +164,6 @@ cargo run --example sheet -- --nest-styles target/nest_styles.png             # 
 
 ## 外观与来源
 
-猫的样子和动作参照 [cat-cursor-xi.vercel.app](https://cat-cursor-xi.vercel.app/) 和 [brocketdesign/cat-cursor](https://github.com/brocketdesign/cat-cursor) 的做法重新实现：关节弹簧、挤压拉伸、逐个关键帧设计的动作、边走边追上指针再回头看向用户。代码、颜色、形状都是自己写的，没有复制它们的代码、图片或声音。
+猫的样子和动作源自原作者 **[cat-cursor-xi.vercel.app](https://cat-cursor-xi.vercel.app/)** 的创意，并同时参考了 [brocketdesign/cat-cursor](https://github.com/brocketdesign/cat-cursor) 的做法重新实现：关节弹簧、挤压拉伸、逐个关键帧设计的动作、边走边追上指针再回头看向用户。代码、颜色、形状都是自己写的，没有复制它们的代码、图片或声音。
 
-两个来源都没有写明许可证。自己用没有问题；公开或商用之前，建议先取得原作者同意，或者把外观换成自己的设计。
+两个来源都没有写明许可证。自己用没有问题；公开或商用之前，建议先取得原作者同意，或者把外观换成自己的设计。如果你喜欢这个创意，欢迎前往 [cat-cursor-xi.vercel.app](https://cat-cursor-xi.vercel.app/) 付费支持原作者。

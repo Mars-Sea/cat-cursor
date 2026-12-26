@@ -226,6 +226,7 @@ dependencies = [
  "toml",
  "tray-icon",
  "wgpu",
+ "windows",
  "windows-sys 0.101.0",
  "winit",
 ]

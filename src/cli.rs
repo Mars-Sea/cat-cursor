@@ -22,9 +22,12 @@ These show no pet, but do something and quit. PET is a folder or the name of
 an installed pet:
 
   --pets                         list the pets there are
+  --simulate PET SCENARIO        trace idle, sleep-cycle, rapid-click, drag, nest
+                                 or interactions
   --check PET                    say what is wrong with it
   --preview PET OUT.png [ACTION] draw it in all its poses, its nest ('nest'), or
-                                 one action by its trigger or number
+                                 volume feedback ('volume'), an action by trigger or number,
+                                 or a sprite animation ('clip:NAME')
   --install PET                  check it, and copy it to the pets folder
   --install-skill FOLDER         put the skill for making pets with an AI there
   --skill                        print that skill, to paste it somewhere";
@@ -68,8 +71,12 @@ fn action(pet: &Pet, text: &str) -> Result<usize, String> {
 fn draw(pet: &str, out: &str, only: Option<&str>) -> Result<String, String> {
     let pet = open(pet)?;
     let (mut renderer, _) = Renderer::new(None).map_err(|e| e.to_string())?;
-    let preview = if only == Some("nest") {
+    let preview = if let Some(id) = only.and_then(|s| s.strip_prefix("clip:")) {
+        preview::preview_clip(&mut renderer, &pet, id)?
+    } else if only == Some("nest") {
         preview::preview_nest(&mut renderer, &pet).map_err(|e| e.to_string())?
+    } else if only == Some("volume") && !pet.manner.actions.iter().any(|a| a.on.name() == "volume") {
+        preview::preview_volume(&mut renderer, &pet).map_err(|e| e.to_string())?
     } else {
         let only = only.map(|text| action(&pet, text)).transpose()?;
         preview::preview(&mut renderer, &pet, only).map_err(|e| e.to_string())?
@@ -86,7 +93,10 @@ fn install(text: &str) -> Result<String, String> {
     let to = pets::folder().ok_or("there is no place for pets")?;
     let (id, there) = pets::install(&folder(text)?, &to)?;
     let how = if there { "updated" } else { "installed" };
-    Ok(format!("{how} {id} in {}\npick it in the menu of the tray icon, or start with --cat {id}", to.join(&id).display()))
+    Ok(format!(
+        "{how} {id} in {}\npick it in the menu of the tray icon, or start with --cat {id}",
+        to.join(&id).display()
+    ))
 }
 
 fn list() -> String {
@@ -106,7 +116,14 @@ pub fn run(args: &[&str]) -> Option<Result<String, String>> {
         ["--help" | "-h"] => Ok(USAGE.into()),
         ["--version"] => Ok(env!("CARGO_PKG_VERSION").into()),
         ["--pets"] => Ok(list()),
-        ["--check", pet] => open(pet).map(|pet| format!("ok: {}", about(&pet))),
+        ["--simulate", pet, scenario] => open(pet).and_then(|p| preview::simulate(&p, scenario)),
+        ["--check", pet] => open(pet).map(|pet| {
+            let mut result = format!("ok: {}", about(&pet));
+            for warning in pet.manner.warnings() {
+                result.push_str(&format!("\nwarning: {warning}"));
+            }
+            result
+        }),
         ["--preview", pet, out] => draw(pet, out, None),
         ["--preview", pet, out, action] => draw(pet, out, Some(action)),
         ["--install", pet] => install(pet),
@@ -114,7 +131,7 @@ pub fn run(args: &[&str]) -> Option<Result<String, String>> {
             .map(|to| format!("installed the skill in {}", to.display()))
             .map_err(|e| format!("cannot write to {folder}: {e}")),
         ["--skill"] => Ok(skill::text().trim_end().into()),
-        ["--pets" | "--check" | "--preview" | "--install" | "--install-skill" | "--skill", ..] => {
+        ["--simulate" | "--pets" | "--check" | "--preview" | "--install" | "--install-skill" | "--skill", ..] => {
             Err(format!("{} takes something else after it\n\n{USAGE}", args[0]))
         }
         _ => return None,

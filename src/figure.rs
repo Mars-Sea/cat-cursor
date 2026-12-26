@@ -3,7 +3,9 @@
 //! curved leaf tabby stripes, expressive eyes, and screen-space effects.
 
 use crate::cat::{Cat, GROUND_Y, HEIGHT_Y, dir, to_screen, wrap};
-use crate::pet::{self, Bone, Colors, EarShape, Hex, MAX_PART_COLORS, MarkShape, Nest, NestBadge, NestStyle, Rig, Surface};
+use crate::pet::{
+    self, Bone, Colors, EarShape, Hex, MAX_PART_COLORS, MarkShape, Nest, NestBadge, NestStyle, Rig, Surface,
+};
 use crate::pose::{self, Pose};
 use crate::sprite::{Atlas, Player};
 use glam::{Vec2, Vec3, vec2, vec3};
@@ -130,6 +132,7 @@ const TONGUE: Color = [0.949, 0.529, 0.549]; // #F2878C
 
 #[derive(Clone, Debug, Default)]
 pub struct Figure {
+    pub overflowed: bool,
     /// Continuous 2.5D SDF primitives making up the cat's smooth body silhouette.
     pub prims: Vec<Prim>,
     /// Surface marks first (`0..marks`), then screen-space effects (`marks..`).
@@ -434,11 +437,7 @@ fn encode_meta(kind: f32, part: Part) -> f32 {
 fn make_capsule(a_w: Vec3, ra: f32, b_w: Vec3, rb: f32, part: Part) -> Prim {
     let a = seen_world(a_w);
     let b = seen_world(b_w);
-    Prim {
-        a: [a.x, a.y, a.z, ra],
-        b: [b.x, b.y, b.z, rb],
-        c: [0.0, 0.0, 0.0, encode_meta(PRIM_CAPSULE, part)],
-    }
+    Prim { a: [a.x, a.y, a.z, ra], b: [b.x, b.y, b.z, rb], c: [0.0, 0.0, 0.0, encode_meta(PRIM_CAPSULE, part)] }
 }
 
 fn make_ellipsoid(center_w: Vec3, axes_w: [Vec3; 3], radii: Vec3, part: Part) -> Prim {
@@ -487,12 +486,16 @@ impl Figure {
     fn push_prim(&mut self, p: Prim) {
         if self.prims.len() < MAX_PRIMS {
             self.prims.push(p);
+        } else {
+            self.overflowed = true;
         }
     }
 
     fn push_stroke(&mut self, s: Stroke) {
         if self.strokes.len() < MAX_STROKES {
             self.strokes.push(s);
+        } else {
+            self.overflowed = true;
         }
     }
 
@@ -609,7 +612,15 @@ impl Figure {
                     c + vec2(-0.75 * s, 2.25 * s),
                 ];
                 for seg in pts.windows(2) {
-                    self.push_stroke(stroke(seg[0].extend(1e4), 0.56 * s, seg[1].extend(1e4), 0.56 * s, color, 0.98, 0));
+                    self.push_stroke(stroke(
+                        seg[0].extend(1e4),
+                        0.56 * s,
+                        seg[1].extend(1e4),
+                        0.56 * s,
+                        color,
+                        0.98,
+                        0,
+                    ));
                 }
             }
         }
@@ -663,9 +674,11 @@ impl Figure {
         let head_size = vec3(shape.head_width, shape.head_height, shape.head_depth);
         let foot = vec3(0.0, pose::FOOT * shape.leg_width, 0.0);
 
-        let rolled = cat.rolled + cat.flip;
-        let mut space = CatSpace::new(facing, &pose, rolled, cat.barrel, 0.0);
-        let tumbling = smooth(0.0, 0.4, wrap(cat.flip).abs().max(wrap(cat.barrel).abs()));
+        let flip = cat.flip + cat.extra(pet::Channel::Flip).to_radians();
+        let barrel = cat.barrel + cat.extra(pet::Channel::Roll).to_radians();
+        let rolled = cat.rolled + flip;
+        let mut space = CatSpace::new(facing, &pose, rolled, barrel, 0.0);
+        let tumbling = smooth(0.0, 0.4, wrap(flip).abs().max(wrap(barrel).abs()));
         let over = cat.ball.max(cat.fall).max(tumbling);
         if over > 0.02 {
             let mut low =
@@ -674,8 +687,10 @@ impl Figure {
             for paw in pose.paws {
                 low = low.min(space.point(paw + foot).z - 5.0);
             }
-            let lift = (-low * over).max(0.0);
-            space = CatSpace::new(facing, &pose, rolled, cat.barrel, lift);
+            // Keep the rolling body in contact with the desk, including
+            // when the pivot would otherwise leave the entire cat airborne.
+            let lift = if cat.fall > 0.0 { -low * cat.fall } else { (-low * over).max(0.0) };
+            space = CatSpace::new(facing, &pose, rolled, barrel, lift);
         }
 
         let mut fig = Figure {
@@ -752,7 +767,24 @@ impl Figure {
         }
         let beside = above.cross(behind);
         let tip_group = if rig.colors.tail_tip.is_some() { TAIL_TIP } else { Part::Tail as usize };
-        fig.add_parts(&rig.parts, |bone, at| match bone {
+        let attachments = |bone, at: Vec3| match bone {
+            Bone::FrontLeft | Bone::FrontRight | Bone::BackLeft | Bone::BackRight => {
+                let i = match bone {
+                    Bone::FrontLeft => 0,
+                    Bone::FrontRight => 1,
+                    Bone::BackLeft => 2,
+                    _ => 3,
+                };
+                let limb = [Part::LegFL, Part::LegFR, Part::LegBL, Part::LegBR][i];
+                (space.point(leg_beziers[i].2 + rot_x(at, pose.paw_curl[i] * 0.85)), limb, limb as usize)
+            }
+            Bone::EarLeft | Bone::EarRight => {
+                let i = usize::from(bone == Bone::EarRight);
+                let sx = if i == 0 { 1. } else { -1. };
+                let part = if i == 0 { Part::EarL } else { Part::EarR };
+                let offset = rot_x(rot_z(at, -sx * pose.ear_splay[i]), -pose.ear_pitch[i]);
+                (head.place(vec3(sx * 14., 12., -2.) * HEAD_SCALE * head.size + offset), part, part as usize)
+            }
             Bone::Head => (head.place(at), Part::Skull, Part::Skull as usize),
             Bone::Chest => (trunk.place(pose.chest, at), Part::Body, Part::Body as usize),
             Bone::Hips => (trunk.place(pose.pelvis, at), Part::Body, Part::Body as usize),
@@ -760,7 +792,8 @@ impl Figure {
                 let from = tail_pts[pose::TAIL] + beside * at.x + above * at.y + behind * at.z;
                 (space.point(from), Part::Tail, tip_group)
             }
-        });
+        };
+        fig.add_parts(&rig.parts, Some(cat), false, attachments);
 
         // Crouch factor `g` modulates leg-to-body smooth fusion in the shader.
         fig.crouch_g = (1.0 - smooth(17.0, 24.0, pose.pelvis.y)) * (1.0 - smooth(0.2, 0.6, wrap(space.roll).abs()));
@@ -775,16 +808,15 @@ impl Figure {
 
         // 8. Screen-space effects.
         let crown = head.seen(Vec3::ZERO).truncate();
+        fig.add_parts(&rig.parts, Some(cat), true, attachments);
         fig.effects(cat, crown);
 
         // 9. Ground shadow ellipse (softened when nested inside the plush cat bed).
         let front_x = space.seen(vec3(0.0, 0.0, 22.0)).x;
         let back_x = space.seen(vec3(0.0, 0.0, -22.0)).x;
         fig.shadow_center = vec2(0.0, 3.0);
-        fig.shadow_radii = vec2(
-            ((front_x - back_x).abs() * 0.54).max(20.0) * pose.shadow_scale,
-            10.5 * pose.shadow_scale,
-        );
+        fig.shadow_radii =
+            vec2(((front_x - back_x).abs() * 0.54).max(20.0) * pose.shadow_scale, 10.5 * pose.shadow_scale);
         fig.shadow_alpha = shadow_alpha(cat);
 
         debug_assert!(fig.prims.len() <= MAX_PRIMS, "{} prims", fig.prims.len());
@@ -932,11 +964,7 @@ impl Figure {
             let attach = rot_z(vec3(sx * if fore { 8.8 } else { 9.5 }, -4.5, if fore { 0.5 } else { 0.0 }), roll_a);
             let root = (if fore { pose.chest } else { pose.pelvis }) + attach;
             let paw = pose.paws[i] + vec3(0.0, pose::FOOT * wide, 0.0);
-            let (l1, l2, pole) = if fore {
-                (10.5, 10.5, -Vec3::Z)
-            } else {
-                (11.5, 11.0, Vec3::Z)
-            };
+            let (l1, l2, pole) = if fore { (10.5, 10.5, -Vec3::Z) } else { (11.5, 11.0, Vec3::Z) };
             let knee = solve_ik(root, paw, l1 * long, l2 * long, pole);
             beziers[i] = (root, knee, paw);
 
@@ -996,6 +1024,13 @@ impl Figure {
             let floor_y = mix(rests, -40.0, smooth(0.05, 0.35, cat.ball));
             let mut next = cur + dir * seg_len;
             next.y = next.y.max(floor_y);
+            if cat.fall > 0.0 {
+                // Clamp in world space. Local up points downward after the roll.
+                let penetration = (rests - space.point(next).z).max(0.0);
+                let (sn, cs) = space.roll.sin_cos();
+                next.x += penetration * sn / space.sq_xz;
+                next.y += penetration * cs / space.sq_y;
+            }
             pts[i + 1] = next;
 
             let prim = make_capsule(space.point(cur), r0, space.point(next), r1, Part::Tail);
@@ -1008,14 +1043,65 @@ impl Figure {
 
     /// Adds the pet's own solids. `place` tells where one on a bone goes, what
     /// part of the body that is, and which group it has its color from.
-    fn add_parts(&mut self, parts: &[pet::Part], place: impl Fn(Bone, Vec3) -> (Vec3, Part, usize)) {
+    fn add_parts(
+        &mut self,
+        parts: &[pet::Part],
+        cat: Option<&Cat>,
+        foreground: bool,
+        place: impl Fn(Bone, Vec3) -> (Vec3, Part, usize),
+    ) {
         for part in parts {
+            if part.foreground != foreground {
+                continue;
+            }
+            let mut offset = Vec3::ZERO;
+            let mut angles = Vec3::ZERO;
+            let (mut scale, mut opacity, mut tint) = (1.0_f32, 1.0_f32, 0.0_f32);
+            if let (Some(c), Some(id)) = (cat, &part.id) {
+                use pet::PartChannel::*;
+                for (a, u, w) in c.part_actions() {
+                    for (name, ch, keys) in &a.parts {
+                        if name != id {
+                            continue;
+                        }
+                        let v = pose::hermite(keys, a.phase(u)) * w;
+                        match ch {
+                            X => offset.x += v,
+                            Y => offset.y += v,
+                            Z => offset.z += v,
+                            RotateX => angles.x += v.to_radians(),
+                            RotateY => angles.y += v.to_radians(),
+                            RotateZ => angles.z += v.to_radians(),
+                            Scale => scale += v,
+                            Opacity => opacity += v,
+                            Tint => tint += v,
+                        }
+                    }
+                }
+            }
+            if scale <= 0.001 || opacity <= 0.001 {
+                continue;
+            }
+            scale = scale.min(3.);
+            let pivot = Vec3::from(part.from);
             for side in if part.mirror { &[1.0, -1.0][..] } else { &[1.0] } {
-                let at = |p: [f32; 3]| place(part.on, vec3(p[0] * side, p[1], p[2]));
+                let at = |p: [f32; 3]| {
+                    let v = rot_z(rot_y(rot_x((Vec3::from(p) - pivot) * scale, angles.x), angles.y), angles.z)
+                        + pivot
+                        + offset;
+                    place(part.on, vec3(v.x * side, v.y, v.z))
+                };
                 let (from, on, bare) = at(part.from);
                 let to = part.to.map_or(from, |to| at(to).0);
                 let group = self.group_of(part, bare);
-                let prim = make_capsule(from, part.radius, to, part.radius_to.unwrap_or(part.radius), on);
+                let (r, s) = (part.radius * scale, part.radius_to.unwrap_or(part.radius) * scale);
+                if foreground {
+                    let base = Vec3::from(self.tints[group]);
+                    let color = part.tint_to.map_or(base, |h| base.lerp(Vec3::from(h.0), tint.clamp(0., 1.)));
+                    self.push_stroke(stroke(seen_world(from), r, seen_world(to), s, color.into(), opacity.min(1.), 0));
+                    continue;
+                }
+                let prim = make_capsule(from, r, to, s, on);
                 self.push_prim(prim.colored(group).extra());
             }
         }
@@ -1025,10 +1111,9 @@ impl Figure {
     fn face_stripes(&mut self, color: Color, head: &HeadFrame, wider: f32, loading: f32) {
         // 1. Two curved cheek stripes on each side of the face.
         for sx in [1.0f32, -1.0] {
-            for (az0, el0, az1, el1, hw) in [
-                (0.95f32, -0.04f32, 1.46f32, -0.24f32, 1.40f32),
-                (0.92, -0.34, 1.38, -0.64, 1.25),
-            ] {
+            for (az0, el0, az1, el1, hw) in
+                [(0.95f32, -0.04f32, 1.46f32, -0.24f32, 1.40f32), (0.92, -0.34, 1.38, -0.64, 1.25)]
+            {
                 let sample = |s: f32| {
                     let spot = head.spot(sx, mix(az0, az1, s), mix(el0, el1, s));
                     (spot.seen(0.0, 0.0), spot.faces())
@@ -1191,14 +1276,16 @@ impl Figure {
     fn face(&mut self, cat: &Cat, head: &HeadFrame, rig: &Rig) {
         let colors = &rig.colors;
         let (Hex(eye), Hex(lid)) = (colors.eye, colors.lid);
-        let open = cat.pose.eye_open.clamp(0.06, 1.18);
+
         let happy = cat.pose.eye_happy > 0.5 || cat.purr > 0.5 || cat.meow.is_some();
         let asleep = cat.sleep > 0.55 || cat.ball > 0.7;
         let size = rig.eyes.size;
         let r_eye = 5.6 * HEAD_SCALE * size; // 4.48
 
         for sx in [1.0f32, -1.0] {
-            let spot = head.spot(sx, 0.485 * rig.eyes.spread, 0.12 + rig.eyes.up.to_radians());
+            let open = (cat.pose.eye_open + cat.pose.eye_delta[usize::from(sx < 0.)]).clamp(0.06, 1.18);
+            let gaze = if colors.pupil.is_none() { cat.pose.look * 0.09 } else { Vec2::ZERO };
+            let spot = head.spot(sx, 0.485 * rig.eyes.spread + sx * gaze.x, 0.12 + rig.eyes.up.to_radians() + gaze.y);
             let n_z = spot.faces();
             let alpha = smooth(0.08, 0.26, n_z);
             if alpha < 0.02 {
@@ -1228,7 +1315,15 @@ impl Figure {
                     let off_u = bow * (1.0 - u * u).max(0.0).sqrt() * r_eye * 0.55 - 0.5 * bow;
                     let pt = spot.seen(off_r, off_u);
                     if let Some(p) = prev {
-                        self.push_stroke(stroke(p, stroke_w * 0.55, pt, stroke_w * 0.55, lid, alpha, Part::Skull.bit()));
+                        self.push_stroke(stroke(
+                            p,
+                            stroke_w * 0.55,
+                            pt,
+                            stroke_w * 0.55,
+                            lid,
+                            alpha,
+                            Part::Skull.bit(),
+                        ));
                     }
                     prev = Some(pt);
                 }
@@ -1248,7 +1343,8 @@ impl Figure {
         }
 
         let meow = cat.meow.map_or(0.0, |t| smooth(0.0, 0.15, t) * (1.0 - smooth(0.75, 1.05, t)));
-        let mouth = meow.max(cat.mouth);
+        let intensity = if cat.volume.is_some_and(|v| !v.loud()) { 0.59 } else { 1.0 };
+        let mouth = (meow * intensity).max(cat.mouth);
         let mut spot = head.spot(1.0, 0.0, -0.34);
         if mouth > 0.04 && spot.faces() > 0.15 {
             let size = rig.mouth.size;
@@ -1280,6 +1376,7 @@ impl Figure {
     }
 
     fn effects(&mut self, cat: &Cat, head: Vec2) {
+        let f = cat.feedback();
         let mut flat = |shape: &[(Vec2, f32, Vec2, f32)], color: Color, alpha: f32, rim: f32| {
             for (more, col) in [(rim, STICKER), (0.0, color)].into_iter().skip(usize::from(rim == 0.0)) {
                 for &(a, ra, b, rb) in shape {
@@ -1288,7 +1385,7 @@ impl Figure {
             }
         };
 
-        if cat.sleep > 0.6 {
+        if f.sleep && cat.sleep > 0.6 {
             for i in 0..3 {
                 let t = (cat.round(1.0 / 3.2) + i as f32 / 3.0).fract();
                 let c = head + vec2(10.0 + 12.0 * t, -20.0 - 26.0 * t);
@@ -1300,8 +1397,8 @@ impl Figure {
             }
         }
 
-        let hearts = cat.purr.max(cat.hearts);
-        if hearts > 0.02 {
+        let hearts = cat.purr.max(cat.hearts).max(cat.fx_strength(pet::Effect::Hearts));
+        if f.hearts && hearts > 0.02 {
             for i in 0..3 {
                 let t = (cat.round(1.0 / 1.3) + i as f32 / 3.0).fract();
                 let c = head + vec2([-17.0, 15.0, 21.0][i], -14.0 - 24.0 * t);
@@ -1310,7 +1407,7 @@ impl Figure {
                 flat(&heart, AMBER, 1.0 - smooth(0.7, 1.0, t), 1.3);
             }
         }
-        if cat.purr > 0.02 {
+        if f.purr && cat.purr > 0.02 {
             for s in [-1.0, 1.0] {
                 for k in 0..3 {
                     let x = 28.0 + 3.0 * k as f32 + cat.phase(40.0).sin() * 0.7;
@@ -1321,23 +1418,24 @@ impl Figure {
             }
         }
 
-        if cat.impact > 0.02 && cat.fall == 0.0 {
+        let impact = cat.impact.max(cat.fx_strength(pet::Effect::Burst));
+        if f.impact && impact > 0.02 && cat.fall == 0.0 {
             let point = to_screen(cat.target() - cat.at, 0.0);
-            let prog = 1.0 - cat.impact.powf(0.7);
+            let prog = 1.0 - impact.powf(0.7);
             let r0 = mix(5.5, 13.0, prog);
             let r1 = mix(11.5, 19.5, prog);
             for i in 0..6 {
                 let ang = i as f32 * TAU / 6.0 + 0.35;
                 let out = vec2(ang.cos(), ang.sin() * 0.55);
-                flat(&[(point + out * r0, 0.9, point + out * r1, 0.9)], GREY, cat.impact, 0.9);
+                flat(&[(point + out * r0, 0.9, point + out * r1, 0.9)], GREY, impact, 0.9);
             }
         }
 
-        let stars = cat.dizzy.max(cat.stars);
-        if stars > 0.02 {
+        let stars = (cat.dizzy * smooth(0.4, 0.9, cat.fall)).max(cat.stars).max(cat.fx_strength(pet::Effect::Stars));
+        if f.stars && stars > 0.02 {
             for i in 0..5 {
                 let a = cat.phase(4.0) + i as f32 * TAU / 5.0;
-                let c = head + vec2(a.cos() * 20.0, a.sin() * 6.0 - 20.0 - 8.0 * cat.fall);
+                let c = head + vec2(a.cos() * 20.0, a.sin() * 6.0 - 20.0 - 15.0 * cat.fall);
                 for (r, color) in [(4.4, STICKER), (2.9, AMBER)] {
                     self.push_stroke(Stroke {
                         a: [c.x, c.y, 0.0, r * stars],
@@ -1349,16 +1447,98 @@ impl Figure {
             }
         }
 
-        if let Some((text, open)) = cat.says()
+        self.flourishes(cat, head);
+        if let Some(yarn) = cat.yarn {
+            self.toy(yarn, f);
+        }
+        if f.bubble
+            && let Some((text, open)) = cat.says()
             && open > 0.02
         {
-            self.bubble(head, text, open);
+            let size = if cat.meow.is_some() && cat.volume.is_some_and(|v| v.loud()) { 1.17 } else { 1.0 };
+            self.bubble(head, text, open * size);
+        }
+        if f.volume_badge
+            && let Some(event) = cat.volume
+        {
+            self.volume_badge(head, event, cat.volume_opacity());
+        }
+    }
+
+    fn yarn_ball(&mut self, yarn: crate::cat::Yarn) {
+        let center = yarn.ground - vec2(0.0, 9.0 + yarn.height);
+        let alpha = yarn.opacity;
+        self.disc2(yarn.ground, vec2(8.0, 2.5), INK, 0.15 * alpha);
+        let coral = [0.87, 0.24, 0.19];
+        let light = [1.0, 0.65, 0.48];
+        for (radius, color) in [(10.6, STICKER), (9.3, INK), (8.3, coral)] {
+            self.disc2(center, Vec2::splat(radius), color, alpha);
+        }
+        // Short curved strands wrap with the ball, independent of its shadow.
+        let spin = dir(yarn.angle);
+        for i in -2..=2 {
+            let offset = i as f32 * 3.0;
+            let span = (59.0 - offset * offset).sqrt();
+            let point = |t: f32| {
+                let xy = vec2(offset + 1.3 * (1.0 - t * t), t * span);
+                (center + spin.rotate(xy)).extend(0.0)
+            };
+            for j in -2..2 {
+                self.push_stroke(stroke(point(j as f32 * 0.5), 0.6, point((j + 1) as f32 * 0.5), 0.6, light, alpha, 0));
+            }
+        }
+        let across = spin.rotate(vec2(6.0, 3.5));
+        for off in [-1.3, 1.3] {
+            let mid = center + spin * off;
+            self.push_stroke(stroke(
+                (mid - across).extend(0.0),
+                0.95,
+                (mid + across).extend(0.0),
+                0.95,
+                coral,
+                alpha,
+                0,
+            ));
+        }
+    }
+
+    // Never infer a level from key presses. Fixed-volume devices get a
+    // direction glyph instead of an invented percentage.
+    fn volume_badge(&mut self, head: Vec2, event: crate::volume::Volume, opacity: f32) {
+        use crate::volume::Change;
+        let origin = vec2(if head.x > 0.0 { -44.0 } else { 44.0 }, (head.y - 14.0).clamp(-109.0, -28.0));
+        let mut line = |a: Vec2, b: Vec2, r: f32, color| {
+            self.push_stroke(stroke((origin + a).extend(0.0), r, (origin + b).extend(0.0), r, color, opacity, 0));
+        };
+        let muted = matches!(event.change, Change::Muted | Change::ToggleMute);
+        let level = event.level.filter(|_| !muted);
+        let half = if level.is_some() { 14.0 } else { 0.0 };
+        for (radius, color) in [(8.0, STICKER), (6.8, INK)] {
+            line(vec2(-half, 0.0), vec2(half, 0.0), radius, color);
+        }
+        let x = -half;
+        if muted {
+            for dy in [-2.5, 2.5] {
+                line(vec2(-2.5, dy), vec2(2.5, -dy), 0.9, WHITE);
+            }
+        } else {
+            line(vec2(x - 2.6, 0.0), vec2(x + 2.6, 0.0), 0.9, WHITE);
+            if event.loud() {
+                line(vec2(x, -2.6), vec2(x, 2.6), 0.9, WHITE);
+            }
+        }
+        if let Some(value) = level {
+            let from = vec2(-6.0, 0.0);
+            line(from, vec2(14.0, 0.0), 1.6, GREY);
+            if value > 0.0 {
+                line(from, from + vec2(20.0 * value.clamp(0.0, 1.0), 0.0), 1.6, [1.0, 0.72, 0.22]);
+            }
         }
     }
 
     fn bubble(&mut self, head: Vec2, text: &str, open: f32) {
         let long = text.chars().map(|c| letter(c).0 + LETTER_GAP).sum::<f32>() - LETTER_GAP;
-        let c = vec2(head.x * 0.75 + 12.0, head.y - 38.0);
+        let c = vec2(head.x * 0.75 + 12.0, (head.y - 38.0).max(-119.0));
         let step = (c - head) * vec2(0.35, 1.0);
         for (t, r) in [(0.50, 1.6), (0.65, 2.4)] {
             for (more, color) in [(2.1, STICKER), (1.0, INK), (0.0, WHITE)] {
@@ -1375,9 +1555,7 @@ impl Figure {
     fn write(&mut self, at: Vec2, text: &str, size: f32) {
         let mut x = 0.0;
         for (wide, lines) in text.chars().map(letter) {
-            let place = |&(px, py): &(f32, f32)| {
-                (at + vec2(x + px * wide, (py - 0.5) * 7.4) * 0.84 * size).extend(0.0)
-            };
+            let place = |&(px, py): &(f32, f32)| (at + vec2(x + px * wide, (py - 0.5) * 7.4) * 0.84 * size).extend(0.0);
             for pair in lines.iter().flat_map(|line| line.windows(2)) {
                 let r = 0.72 * size;
                 self.push_stroke(stroke(place(&pair[0]), r, place(&pair[1]), r, INK, 1.0, 0));
@@ -1408,7 +1586,7 @@ impl Figure {
         fig.paint(&rig.colors, &parts);
         fig.skull(&head);
         fig.ears(&head, rig, &pose, 0.0);
-        fig.add_parts(&parts, |_, at| (head.place(at), Part::Skull, Part::Skull as usize));
+        fig.add_parts(&parts, None, false, |_, at| (head.place(at), Part::Skull, Part::Skull as usize));
         if let Some(Hex(color)) = rig.colors.stripe {
             fig.face_stripes(color, &head, 0.05, 0.0);
         }
@@ -1536,7 +1714,12 @@ impl Figure {
                     fig.push_prim(body_cap(b_top, 3.6 * s, o_top, 3.2 * s));
                     fig.push_prim(body_cap(o_top, 3.2 * s, o_bot, 3.2 * s));
                     fig.push_prim(body_cap(o_bot, 3.2 * s, b_bot, 3.6 * s));
-                    fig.push_prim(body_cap(vec2(sx * 39.0 * s, -7.0 * s), 4.5 * s, vec2(sx * 39.0 * s, 4.0 * s), 4.5 * s));
+                    fig.push_prim(body_cap(
+                        vec2(sx * 39.0 * s, -7.0 * s),
+                        4.5 * s,
+                        vec2(sx * 39.0 * s, 4.0 * s),
+                        4.5 * s,
+                    ));
                 }
 
                 // Back flap top face highlight & hinge line.
@@ -1704,7 +1887,15 @@ impl Figure {
                     let d = (n * vec2(2.6, 1.2) + t * vec2(3.1, 1.4)) * s;
                     let col = if i.is_multiple_of(2) { accent } else { rim_hi };
                     let alpha = if i.is_multiple_of(2) { 0.62 } else { 0.55 };
-                    fig.push_stroke(stroke((mid - d).extend(1e4), 1.0 * s, (mid + d).extend(1e4), 1.0 * s, col, alpha, 0));
+                    fig.push_stroke(stroke(
+                        (mid - d).extend(1e4),
+                        1.0 * s,
+                        (mid + d).extend(1e4),
+                        1.0 * s,
+                        col,
+                        alpha,
+                        0,
+                    ));
                 }
 
                 // Recessed plush cushion inside the basket.
@@ -1834,7 +2025,9 @@ impl Figure {
 
                 // Soft pastel cloud under-shading & sunlit white upper puff highlights.
                 fig.disc2(vec2(0.0, 4.5 * s), vec2(44.0 * s, 18.0 * s), puff_shade, 0.52);
-                for (x, y, r) in [(-25.0f32, -16.0f32, 9.5f32), (-9.0, -20.5, 10.5), (10.0, -20.2, 10.5), (26.0, -15.5, 9.2)] {
+                for (x, y, r) in
+                    [(-25.0f32, -16.0f32, 9.5f32), (-9.0, -20.5, 10.5), (10.0, -20.2, 10.5), (26.0, -15.5, 9.2)]
+                {
                     fig.disc2(vec2(x * s, y * s), vec2(r * s, r * 0.72 * s), puff_hi, 0.55);
                 }
 
@@ -1962,6 +2155,91 @@ impl Figure {
         let disc = |r: f32, color| stroke(Vec3::ZERO, r, Vec3::ZERO, r, color, 1.0, 0);
         Figure { strokes: vec![disc(4.7, STICKER), disc(3.2, INK)], ..Default::default() }
     }
+
+    /// Conservative 2D bounding box `(min_x, min_y, max_x, max_y)` in cat units
+    /// covering every primitive (with outline + drop shadow halo), ground shadow, paw pad, and stroke.
+    pub fn bounds(&self) -> [f32; 4] {
+        let mut min_x = f32::INFINITY;
+        let mut min_y = f32::INFINITY;
+        let mut max_x = f32::NEG_INFINITY;
+        let mut max_y = f32::NEG_INFINITY;
+        let mut expand = |x0: f32, y0: f32, x1: f32, y1: f32| {
+            min_x = min_x.min(x0);
+            min_y = min_y.min(y0);
+            max_x = max_x.max(x1);
+            max_y = max_y.max(y1);
+        };
+
+        let pad = self.outline_w + 14.0;
+        for pr in &self.prims {
+            match pr.kind() {
+                0 => {
+                    let r = pr.a[3].max(pr.b[3]) + pad;
+                    expand(
+                        pr.a[0].min(pr.b[0]) - r,
+                        pr.a[1].min(pr.b[1]) - r,
+                        pr.a[0].max(pr.b[0]) + r,
+                        pr.a[1].max(pr.b[1]) + r,
+                    );
+                }
+                1 => {
+                    let r = pr.a[3] + pad;
+                    expand(pr.a[0] - r, pr.a[1] - r, pr.a[0] + r, pr.a[1] + r);
+                }
+                _ => {
+                    let r = pr.a[3] + pad;
+                    expand(
+                        pr.a[0].min(pr.b[0]).min(pr.c[0]) - r,
+                        pr.a[1].min(pr.b[1]).min(pr.c[1]) - r,
+                        pr.a[0].max(pr.b[0]).max(pr.c[0]) + r,
+                        pr.a[1].max(pr.b[1]).max(pr.c[1]) + r,
+                    );
+                }
+            }
+        }
+
+        if self.shadow_radius > 0.0 && self.shadow_alpha > 0.0 {
+            let rx = self.shadow_radii.x * 1.45;
+            let ry = self.shadow_radii.y * 1.45;
+            expand(
+                self.shadow_center.x - rx,
+                self.shadow_center.y - ry,
+                self.shadow_center.x + rx,
+                self.shadow_center.y + ry,
+            );
+        }
+
+        if let Some(sprite) = &self.sprite {
+            let [left, top, right, bottom] = sprite.to;
+            expand(left, top, right, bottom);
+        }
+
+        for g in &self.pads {
+            let rx = g[2] + 4.5;
+            let ry = rx * 0.52;
+            expand(g[0] - rx, g[1] - ry, g[0] + rx, g[1] + ry);
+        }
+
+        for s in &self.strokes {
+            let kind = s.more[0];
+            if kind == 1.0 || kind == 3.0 {
+                let rx = s.b[0].abs() + s.b[2].abs() + s.a[3].abs() + 2.5;
+                let ry = s.b[1].abs() + s.b[3].abs() + s.a[3].abs() + 2.5;
+                expand(s.a[0] - rx, s.a[1] - ry, s.a[0] + rx, s.a[1] + ry);
+            } else if kind == 2.0 {
+                let r = s.a[3].abs() * 1.25 + 2.5;
+                expand(s.a[0] - r, s.a[1] - r, s.a[0] + r, s.a[1] + r);
+            } else if kind == 4.0 {
+                let r = s.more[1].abs().max(s.b[3].abs()) + s.a[3].abs() + 2.5;
+                expand(s.a[0].min(s.b[0]) - r, s.a[1].min(s.b[1]) - r, s.a[0].max(s.b[0]) + r, s.a[1].max(s.b[1]) + r);
+            } else {
+                let r = s.a[3].max(s.b[3]) + 2.5;
+                expand(s.a[0].min(s.b[0]) - r, s.a[1].min(s.b[1]) - r, s.a[0].max(s.b[0]) + r, s.a[1].max(s.b[1]) + r);
+            }
+        }
+
+        if min_x.is_finite() { [min_x, min_y, max_x, max_y] } else { [0.0; 4] }
+    }
 }
 
 /// How dark the ground under `cat` is.
@@ -2018,12 +2296,41 @@ fn letter(c: char) -> (f32, Lines) {
     const P: &[(f32, f32)] = &[(0.0, 1.0), (0.0, 0.0), (0.7, 0.0), (1.0, 0.27), (0.7, 0.54), (0.0, 0.54)];
     match c {
         'A' => (6.2, &[&[(0.0, 1.0), (0.5, 0.0), (1.0, 1.0)], &[(0.2, 0.66), (0.8, 0.66)]]),
-        'B' => (5.0, &[&[(0.0, 0.48), (0.7, 0.48), (0.92, 0.24), (0.7, 0.0), (0.0, 0.0), (0.0, 1.0), (0.75, 1.0), (1.0, 0.74), (0.7, 0.48)]]),
+        'B' => (
+            5.0,
+            &[&[
+                (0.0, 0.48),
+                (0.7, 0.48),
+                (0.92, 0.24),
+                (0.7, 0.0),
+                (0.0, 0.0),
+                (0.0, 1.0),
+                (0.75, 1.0),
+                (1.0, 0.74),
+                (0.7, 0.48),
+            ]],
+        ),
         'C' => (5.6, &[&[(1.0, 0.14), (0.6, 0.0), (0.18, 0.14), (0.0, 0.5), (0.18, 0.86), (0.6, 1.0), (1.0, 0.86)]]),
-        'D' => (5.4, &[&[(0.0, 0.0), (0.0, 1.0), (0.55, 1.0), (0.9, 0.8), (1.0, 0.5), (0.9, 0.2), (0.55, 0.0), (0.0, 0.0)]]),
+        'D' => (
+            5.4,
+            &[&[(0.0, 0.0), (0.0, 1.0), (0.55, 1.0), (0.9, 0.8), (1.0, 0.5), (0.9, 0.2), (0.55, 0.0), (0.0, 0.0)]],
+        ),
         'E' => (4.6, &[&[(1.0, 0.0), (0.0, 0.0), (0.0, 1.0), (1.0, 1.0)], &[(0.0, 0.5), (0.85, 0.5)]]),
         'F' => (4.6, &[&[(1.0, 0.0), (0.0, 0.0), (0.0, 1.0)], &[(0.0, 0.5), (0.8, 0.5)]]),
-        'G' => (5.8, &[&[(1.0, 0.14), (0.6, 0.0), (0.18, 0.14), (0.0, 0.5), (0.18, 0.86), (0.6, 1.0), (1.0, 0.86), (1.0, 0.54), (0.6, 0.54)]]),
+        'G' => (
+            5.8,
+            &[&[
+                (1.0, 0.14),
+                (0.6, 0.0),
+                (0.18, 0.14),
+                (0.0, 0.5),
+                (0.18, 0.86),
+                (0.6, 1.0),
+                (1.0, 0.86),
+                (1.0, 0.54),
+                (0.6, 0.54),
+            ]],
+        ),
         'H' => (5.4, &[&[(0.0, 0.0), (0.0, 1.0)], &[(1.0, 0.0), (1.0, 1.0)], &[(0.0, 0.5), (1.0, 0.5)]]),
         'I' => (0.6, &[&[(0.5, 0.0), (0.5, 1.0)]]),
         'J' => (4.0, &[&[(1.0, 0.0), (1.0, 0.74), (0.7, 1.0), (0.3, 1.0), (0.0, 0.78)]]),
@@ -2035,7 +2342,19 @@ fn letter(c: char) -> (f32, Lines) {
         'P' => (5.0, &[P]),
         'Q' => (6.4, &[O, &[(0.62, 0.68), (1.0, 1.06)]]),
         'R' => (5.2, &[P, &[(0.45, 0.54), (1.0, 1.0)]]),
-        'S' => (4.8, &[&[(0.95, 0.14), (0.55, 0.0), (0.1, 0.1), (0.08, 0.36), (0.9, 0.62), (0.95, 0.86), (0.5, 1.0), (0.0, 0.88)]]),
+        'S' => (
+            4.8,
+            &[&[
+                (0.95, 0.14),
+                (0.55, 0.0),
+                (0.1, 0.1),
+                (0.08, 0.36),
+                (0.9, 0.62),
+                (0.95, 0.86),
+                (0.5, 1.0),
+                (0.0, 0.88),
+            ]],
+        ),
         'T' => (5.4, &[&[(0.0, 0.0), (1.0, 0.0)], &[(0.5, 0.0), (0.5, 1.0)]]),
         'U' => (5.4, &[&[(0.0, 0.0), (0.0, 0.7), (0.25, 1.0), (0.75, 1.0), (1.0, 0.7), (1.0, 0.0)]]),
         'V' => (5.8, &[&[(0.0, 0.0), (0.5, 1.0), (1.0, 0.0)]]),
@@ -2044,7 +2363,13 @@ fn letter(c: char) -> (f32, Lines) {
         'Y' => (5.4, &[&[(0.0, 0.0), (0.5, 0.5), (1.0, 0.0)], &[(0.5, 0.5), (0.5, 1.0)]]),
         'Z' => (5.0, &[&[(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)]]),
         '!' => (1.0, &[&[(0.3, 0.0), (0.0, 0.62)], &[(0.0, 1.0), (0.01, 1.0)]]),
-        '?' => (4.0, &[&[(0.0, 0.2), (0.3, 0.0), (0.75, 0.0), (1.0, 0.22), (0.9, 0.42), (0.5, 0.58), (0.5, 0.68)], &[(0.5, 1.0), (0.51, 1.0)]]),
+        '?' => (
+            4.0,
+            &[
+                &[(0.0, 0.2), (0.3, 0.0), (0.75, 0.0), (1.0, 0.22), (0.9, 0.42), (0.5, 0.58), (0.5, 0.68)],
+                &[(0.5, 1.0), (0.51, 1.0)],
+            ],
+        ),
         '~' => (5.0, &[&[(0.0, 0.58), (0.25, 0.4), (0.5, 0.5), (0.75, 0.6), (1.0, 0.42)]]),
         '.' => (0.6, &[&[(0.5, 1.0), (0.51, 1.0)]]),
         _ => (2.0, &[]),
@@ -2058,6 +2383,124 @@ fn mix(a: f32, b: f32, t: f32) -> f32 {
 fn smooth(from: f32, to: f32, value: f32) -> f32 {
     let t = ((value - from) / (to - from)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
+}
+
+impl Figure {
+    fn flourishes(&mut self, cat: &Cat, head: Vec2) {
+        use pet::Effect::*;
+        let color = cat.feedback().accent.0;
+        if cat.feedback().trail && cat.speed > 20. {
+            let behind = -to_screen(cat.velocity(), 0.).normalize_or_zero();
+            for i in 1..=4 {
+                let k = i as f32;
+                self.disc2(vec2(0., -25.) + behind * (19. + 10. * k), Vec2::splat(5. - k), color, 0.7 - k * 0.12);
+            }
+        }
+        for fx in [Spark, Ripple, Notes, Leaves] {
+            let power = cat.fx_strength(fx);
+            if power <= 0.01 {
+                continue;
+            }
+            if fx == Ripple {
+                let p = to_screen(cat.target() - cat.at, 0.);
+                self.ring2(p, vec2(1., 0.72) * (8. + cat.round(2.) * 14.), 1.2, color, power);
+                continue;
+            }
+            for i in 0..4 {
+                let k = i as f32;
+                let t = (cat.round(1.2) + k * 0.25).fract();
+                let v = dir(k * PI * 0.5 + cat.phase(2.4));
+                let p = head + vec2((k - 1.5) * 15., -18. - 22. * t);
+                match fx {
+                    Spark => {
+                        let c = head + v * 29.;
+                        for d in [Vec2::X, Vec2::Y] {
+                            self.push_stroke(stroke(
+                                (c - d * 4.).extend(0.),
+                                1.,
+                                (c + d * 4.).extend(0.),
+                                1.,
+                                color,
+                                power,
+                                0,
+                            ));
+                        }
+                    }
+                    Notes => {
+                        self.disc2(p, vec2(3.2, 2.2), color, power);
+                        let tip = p + vec2(2., -9.);
+                        self.push_stroke(stroke(
+                            (p + vec2(2., 0.)).extend(0.),
+                            0.85,
+                            tip.extend(0.),
+                            0.85,
+                            color,
+                            power,
+                            0,
+                        ));
+                        self.push_stroke(stroke(
+                            tip.extend(0.),
+                            1.,
+                            (tip + vec2(4., 2.)).extend(0.),
+                            1.,
+                            color,
+                            power,
+                            0,
+                        ));
+                    }
+                    Leaves => self.push_stroke(stroke(p.extend(0.), 3., (p + v * 8.).extend(0.), 0.3, color, power, 0)),
+                    _ => {}
+                }
+            }
+        }
+    }
+    fn toy(&mut self, yarn: crate::cat::Yarn, f: &pet::Feedback) {
+        use pet::Prop::*;
+        let center = yarn.ground - vec2(0., 9. + yarn.height);
+        let color = f.accent.0;
+        let alpha = yarn.opacity;
+        let axis = dir(yarn.angle);
+        let pos = |x, y| center + axis.rotate(vec2(x, y));
+        let line =
+            |s: &mut Self, a: Vec2, b: Vec2, r, c| s.push_stroke(stroke(a.extend(0.), r, b.extend(0.), r, c, alpha, 0));
+        match f.prop {
+            Off => {}
+            Yarn => self.yarn_ball(yarn),
+            Orb => {
+                self.disc2(center, Vec2::splat(10.), color, 0.32 * alpha);
+                self.disc2(center, Vec2::splat(7.), color, alpha);
+                self.disc2(center - vec2(2., 3.), Vec2::splat(2.5), WHITE, alpha);
+            }
+            Bone => {
+                for (r, c) in [(4.4, INK), (3.1, STICKER)] {
+                    line(self, pos(-8., 0.), pos(8., 0.), r - 0.8, c);
+                    for x in [-8., 8.] {
+                        for y in [-2.5, 2.5] {
+                            self.disc2(pos(x, y), Vec2::splat(r), c, alpha);
+                        }
+                    }
+                }
+            }
+            Letter | Book => {
+                for (r, c) in [(7.8, INK), (6.6, STICKER)] {
+                    line(self, pos(-5., 0.), pos(5., 0.), r, c);
+                }
+                if f.prop == Book {
+                    line(self, pos(0., -6.), pos(0., 6.), 1., color);
+                    for y in [-2., 2.] {
+                        for x in [-1., 1.] {
+                            line(self, pos(x * 3., y), pos(x * 8., y), 0.7, INK);
+                        }
+                    }
+                } else {
+                    for x in [-8., 8.] {
+                        line(self, pos(x, -4.), pos(0., 1.), 0.8, INK);
+                    }
+                    self.disc2(center, Vec2::splat(2.), color, alpha);
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -2076,16 +2519,45 @@ mod tests {
         assert!(fig.strokes.len() <= MAX_STROKES, "{label}: {} strokes", fig.strokes.len());
         assert!(fig.marks <= fig.strokes.len(), "{label}: marks out of range");
         for p in &fig.prims {
-            assert!(
-                p.a.iter().chain(&p.b).chain(&p.c).all(|v| v.is_finite()),
-                "{label}: non-finite prim"
-            );
+            assert!(p.a.iter().chain(&p.b).chain(&p.c).all(|v| v.is_finite()), "{label}: non-finite prim");
         }
         for s in &fig.strokes {
             assert!(
                 s.a.iter().chain(&s.b).chain(&s.color).chain(&s.more).all(|v| v.is_finite()),
                 "{label}: non-finite stroke"
             );
+        }
+    }
+
+    #[test]
+    fn spin_lands_belly_up_with_both_eyes_visible_and_recovers() {
+        for direction in [1.0, -1.0] {
+            let mut cat = Cat::new(Vec2::ZERO);
+            let mut input = Input::default();
+            for _ in 0..40 {
+                input.pointer.x += 4.0 * direction;
+                cat.update(DT, input);
+            }
+            input.shake = Some(Shake::Hard);
+            for frame in 0..185 {
+                cat.update(DT, input);
+                input.shake = None;
+                if !(68..=130).contains(&frame) {
+                    continue;
+                }
+                let pose = &cat.pose;
+                let space = CatSpace::new(cat.facing(), pose, 0.0, 0.0, 0.0);
+                assert!(cat.facing().cos() * direction > 0.95);
+                assert!(space.dir(Vec3::Y).z < -0.9);
+                for paw in pose.paws {
+                    assert!(space.point(paw + Vec3::Y * pose::FOOT).z > space.point(pose.chest).z + 14.0);
+                }
+                let head = HeadFrame::new(space, pose.chest.lerp(pose.head, 0.85), Vec3::ONE, pose);
+                for side in [-1.0, 1.0] {
+                    assert!(head.spot(side, 0.485, 0.12).faces() > 0.4);
+                }
+            }
+            assert!(cat.pose.root_roll.abs() < 0.01 && cat.fall == 0.0);
         }
     }
 
@@ -2111,7 +2583,11 @@ mod tests {
             assert_valid(&Figure::of(&cat, rig), label);
         };
         then("both paws", Input { buttons: [false, false, true], ..Input::at(ptr) }, 16);
-        then("meow", Input { meow: true, ..Input::at(ptr) }, 15);
+        then(
+            "meow",
+            Input { volume: Some(crate::volume::Volume::key(crate::volume::Change::Up)), ..Input::at(ptr) },
+            15,
+        );
         then("purr", Input { shake: Some(Shake::Gentle), ..Input::at(ptr) }, 60);
         then("dizzy", Input { shake: Some(Shake::Hard), ..Input::at(ptr) }, 70);
         then("sleep", Input::at(ptr), 2700);

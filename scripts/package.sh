@@ -29,7 +29,7 @@ if [ "$BUILD_MACOS" = true ]; then
   chmod +x "$DIST/cat-cursor-macos"
 
   # Package double-clickable macOS .app bundle (menu-bar app, no Dock icon).
-  APP="$DIST/Cat Cursor.app"
+  APP="$DIST/PawCursor.app"
   VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' "$ROOT/Cargo.toml" | head -n 1)"
   mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
   cp -f "$ROOT/target/release/cat-cursor" "$APP/Contents/MacOS/cat-cursor"
@@ -40,9 +40,9 @@ if [ "$BUILD_MACOS" = true ]; then
 <plist version="1.0">
 <dict>
   <key>CFBundleName</key>
-  <string>Cat Cursor</string>
+  <string>PawCursor</string>
   <key>CFBundleDisplayName</key>
-  <string>Cat Cursor</string>
+  <string>PawCursor</string>
   <key>CFBundleIdentifier</key>
   <string>local.cat-cursor</string>
   <key>CFBundleVersion</key>

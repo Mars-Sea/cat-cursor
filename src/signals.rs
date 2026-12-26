@@ -15,7 +15,7 @@ pub enum Shake {
 const STROKE: f64 = 16.0;
 const WINDOW: f64 = 0.9;
 /// Points a second for vertical/diagonal wild shake (`Hard`).
-const HARD: f64 = 2300.0;
+const HARD: f64 = 1350.0;
 
 /// Thresholds for the deliberate fast horizontal left-right swipe (`Nest`).
 /// Requires 4 consecutive wide horizontal strokes (>= 140pt each, avg >= 190pt, >= 1550 pt/s)
@@ -70,7 +70,7 @@ impl Axis {
         let first = self.strokes.front()?.0;
         let speed = self.strokes.iter().map(|s| s.1).sum::<f64>() / (now - first).max(0.2);
         match self.strokes.len() {
-            6.. if speed > HARD => Some(Shake::Hard),
+            4.. if speed > HARD && self.strokes.iter().rev().take(4).all(|s| s.1 >= 55.0) => Some(Shake::Hard),
             5.. if speed <= HARD => Some(Shake::Gentle),
             _ => None,
         }
@@ -88,6 +88,10 @@ pub struct ShakeDetector {
 impl ShakeDetector {
     /// `at` is in points, whatever the display's scale; `now` in seconds.
     pub fn add(&mut self, at: DVec2, now: f64) -> Option<Shake> {
+        self.detect(at, now, true)
+    }
+
+    pub fn detect(&mut self, at: DVec2, now: f64, swipe_to_nest: bool) -> Option<Shake> {
         if !self.initialized {
             self.initialized = true;
             self.x.reset(at.x);
@@ -103,7 +107,7 @@ impl ShakeDetector {
         self.y.add(at.y, now);
 
         // Priority 1: Fast, wide horizontal left-right swipe (4+ reversals) -> toggle cat bed.
-        if self.is_horizontal_nest(now) {
+        if swipe_to_nest && self.is_horizontal_nest(now) {
             self.x.reset(at.x);
             self.y.reset(at.y);
             self.cooldown_until = now + NEST_COOLDOWN;
@@ -114,10 +118,11 @@ impl ShakeDetector {
         // Suppress horizontal-only `Hard` so medium horizontal swipes don't accidentally fall dizzy.
         let total_x = self.x.recent_total(now, WINDOW);
         let total_y = self.y.recent_total(now, WINDOW);
-        let pure_horizontal = total_x > 1.0 && total_x >= total_y * 2.2;
+        let pure_horizontal = swipe_to_nest && total_x > 1.0 && total_x >= total_y * 2.2;
         let x_shake = self.x.shake(now).filter(|&s| !(pure_horizontal && s == Shake::Hard));
         let found = x_shake.max(self.y.shake(now));
-        if found == Some(Shake::Hard) {
+        if found.is_some() {
+            self.cooldown_until = now + 1.2;
             self.x.reset(at.x);
             self.y.reset(at.y);
         }
@@ -199,6 +204,20 @@ mod tests {
         for way in [dvec2(0.0, 1.0), dvec2(0.7, 0.7)] {
             let found = run(1.5, |t| way * 220.0 * (t * TAU * 5.0).sin());
             assert!(found.contains(&Shake::Hard), "{way}: {found:?}");
+        }
+    }
+
+    #[test]
+    fn wide_shakes_fall_on_either_axis_when_swipe_is_disabled() {
+        for axis in [DVec2::X, DVec2::Y] {
+            let mut detector = ShakeDetector::default();
+            let events: Vec<_> = (0..72)
+                .filter_map(|i| {
+                    let t = i as f64 / 60.0;
+                    detector.detect(axis * 160.0 * (t * TAU * 3.5).sin(), t, false)
+                })
+                .collect();
+            assert_eq!(events, [Shake::Hard]);
         }
     }
 

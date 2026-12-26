@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <filter id="s" x="-15%" y="-12%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="2" stdDeviation="2" flood-color="#11161D" flood-opacity="0.16"/>
+    </filter>
+  </defs>
+  <g filter="url(#s)">
+    <!-- Crisp die-cut #F6F6F3 sticker rim -->
+    <path
+      d="M14.5 26.5 L12.5 11.5 C12.2 9.4 14.5 8.1 16.3 9.2 L26.5 16.2 C30 15.2 34 15.2 37.5 16.2 L47.7 9.2 C49.5 8.1 51.8 9.4 51.5 11.5 L49.5 26.5 C53 31.2 54.4 37.6 52.8 43.4 C50.5 51.4 42.2 56.5 32 56.5 C21.8 56.5 13.5 51.4 11.2 43.4 C9.6 37.6 11 31.2 14.5 26.5 Z"
+      fill="#F6F6F3"
+      stroke="#F6F6F3"
+      stroke-width="6.5"
+      stroke-linejoin="round"
+    />
+    <!-- Orange tabby head + pointed ears -->
+    <path
+      d="M14.5 26.5 L12.5 11.5 C12.2 9.4 14.5 8.1 16.3 9.2 L26.5 16.2 C30 15.2 34 15.2 37.5 16.2 L47.7 9.2 C49.5 8.1 51.8 9.4 51.5 11.5 L49.5 26.5 C53 31.2 54.4 37.6 52.8 43.4 C50.5 51.4 42.2 56.5 32 56.5 C21.8 56.5 13.5 51.4 11.2 43.4 C9.6 37.6 11 31.2 14.5 26.5 Z"
+      fill="#EE8E35"
+    />
+    <!-- Forehead tabby M-stripes -->
+    <path d="M27.2 16.2 L29 24.4" stroke="#C55F14" stroke-width="2.6" stroke-linecap="round"/>
+    <path d="M32 15.4 L32 25.2" stroke="#C55F14" stroke-width="2.8" stroke-linecap="round"/>
+    <path d="M36.8 16.2 L35 24.4" stroke="#C55F14" stroke-width="2.6" stroke-linecap="round"/>
+    <!-- Side cheek tabby whiskers -->
+    <path d="M12.8 36.8 L19.2 38.2 M13.4 42.2 L19.2 42.4" stroke="#C55F14" stroke-width="2.3" stroke-linecap="round"/>
+    <path d="M51.2 36.8 L44.8 38.2 M50.6 42.2 L44.8 42.4" stroke="#C55F14" stroke-width="2.3" stroke-linecap="round"/>
+    <!-- Expressive cream eyes + dark pupils + catchlights -->
+    <circle cx="24" cy="36.2" r="4.6" fill="#FFF3D6"/>
+    <circle cx="40" cy="36.2" r="4.6" fill="#FFF3D6"/>
+    <circle cx="24.6" cy="36.2" r="2.5" fill="#1D0D04"/>
+    <circle cx="40.6" cy="36.2" r="2.5" fill="#1D0D04"/>
+    <circle cx="23.2" cy="34.8" r="1.05" fill="#FFFFFF"/>
+    <circle cx="39.2" cy="34.8" r="1.05" fill="#FFFFFF"/>
+    <!-- Cute nose & mouth -->
+    <path d="M29.6 43.2 Q32 45.4 34.4 43.2" stroke="#4A1F06" stroke-width="2.1" stroke-linecap="round" fill="none"/>
+  </g>
+</svg>

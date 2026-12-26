@@ -53,7 +53,12 @@ fn rows(manner: &Arc<Manner>) -> Vec<Vec<Actor>> {
         row(&|i| tapping(manner, 4, 0.04 + i * 0.055)),
         row(&|i| settled(0.4).after(|input| input.shake = Some(Shake::Hard), i * 0.3)),
         row(&|i| settled(0.4).after(|input| input.shake = Some(Shake::Gentle), i * 0.32)),
-        row(&|i| settled(0.4).after(|input| input.meow = true, i * 0.15)),
+        row(&|i| {
+            settled(0.4).after(
+                |input| input.volume = Some(cat_cursor::volume::Volume::key(cat_cursor::volume::Change::Up)),
+                i * 0.15,
+            )
+        }),
         row(&|i| {
             let mut actor = settled(0.4);
             actor.input.scroll = 40.0;

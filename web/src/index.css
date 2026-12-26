@@ -1,0 +1,110 @@
+@import "tailwindcss";
+
+:root {
+  --bg-page: #f6f8fa;
+  --bg-surface: #ffffff;
+  --bg-subtle: #edf1f5;
+  --border-hairline: #dde3ea;
+  --border-strong: #c6d0db;
+  --text-primary: #11161d;
+  --text-secondary: #515c6b;
+  --accent: #e86f24;
+  --accent-hover: #cf5c16;
+  --accent-soft: #fff2e8;
+  --success: #16794b;
+  --success-soft: #eaf7f0;
+  --danger: #c6362c;
+  --danger-soft: #fdf0ef;
+
+  /* Strict 3-size body scale below hero */
+  --text-heading: 1.75rem;
+  --text-body: 1rem;
+  --text-sm: 0.875rem;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg-page);
+    color: var(--text-primary);
+    font-family: 'Plus Jakarta Sans', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background-color: var(--bg-page);
+    color: var(--text-primary);
+    font-size: var(--text-body);
+    line-height: 1.6;
+    overflow-x: clip;
+  }
+}
+
+/* Hide native system arrow when replaceCursor is active, while keeping text inputs usable */
+html.cat-hide-cursor,
+html.cat-hide-cursor body,
+html.cat-hide-cursor button,
+html.cat-hide-cursor a,
+html.cat-hide-cursor select,
+html.cat-hide-cursor label {
+  cursor: none !important;
+}
+
+html.cat-hide-cursor input[type='text'],
+html.cat-hide-cursor input[type='search'],
+html.cat-hide-cursor textarea {
+  cursor: text !important;
+}
+
+.studio-dot-grid {
+  background-color: var(--bg-surface);
+  background-image: radial-gradient(#d3dce6 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.font-code {
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+}
+
+.type-heading {
+  font-size: var(--text-heading);
+  line-height: 1.24;
+  letter-spacing: -0.025em;
+  font-weight: 700;
+}
+
+.type-body {
+  font-size: var(--text-body);
+  line-height: 1.6;
+}
+
+.type-sm {
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.hero-display {
+  font-size: clamp(1.95rem, 5vw, 4.45rem);
+  line-height: 1.1;
+  letter-spacing: -0.035em;
+  font-weight: 800;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

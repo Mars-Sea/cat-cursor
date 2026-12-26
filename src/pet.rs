@@ -27,7 +27,7 @@ const MAX_TEXT: u64 = 256 * 1024;
 const MAX_IMAGE: u64 = 32 * 1024 * 1024;
 const MAX_PARTS: usize = 24;
 const MAX_MARKS: usize = 32;
-const MAX_ACTIONS: usize = 24;
+const MAX_ACTIONS: usize = 64;
 const MAX_KEYS: usize = 24;
 /// Colors that `parts` may have between them; the shader has room for no more.
 pub const MAX_PART_COLORS: usize = 5;
@@ -37,6 +37,8 @@ const MAX_SPEECH: usize = 8;
 pub struct Pet {
     pub id: String,
     pub name: String,
+    pub author: String,
+    pub description: String,
     pub manner: Arc<Manner>,
     pub nest: Nest,
     pub look: Look,
@@ -66,6 +68,12 @@ pub struct Manner {
     /// What it says when the volume changes.
     pub voice: String,
     pub habits: Habits,
+    pub motion: Motion,
+    pub idle: Idle,
+    pub feedback: Feedback,
+    pub library: Option<Arc<crate::sprite::Library>>,
+    pub(crate) grip: Option<glam::Vec2>,
+    pub responses: BTreeMap<Trigger, Response>,
     /// What is added to each of the built-in poses.
     poses: [Pose; PoseName::COUNT],
     pub actions: Vec<Action>,
@@ -79,7 +87,8 @@ impl<'de> Deserialize<'de> for Hex {
         let text = String::deserialize(from)?;
         let digits = text.strip_prefix('#').filter(|d| d.len() == 6 && d.bytes().all(|b| b.is_ascii_hexdigit()));
         let value = digits.and_then(|d| u32::from_str_radix(d, 16).ok());
-        let value = value.ok_or_else(|| de::Error::custom(format!("a color looks like \"#EE8E35\", not \"{text}\"")))?;
+        let value =
+            value.ok_or_else(|| de::Error::custom(format!("a color looks like \"#EE8E35\", not \"{text}\"")))?;
         Ok(Hex([16, 8, 0].map(|shift| (value >> shift & 0xFF) as f32 / 255.0)))
     }
 }
@@ -90,10 +99,8 @@ struct File {
     format: u32,
     name: String,
     #[serde(default)]
-    #[expect(dead_code, reason = "for people who read the file")]
     author: String,
     #[serde(default)]
-    #[expect(dead_code, reason = "for people who read the file")]
     description: String,
     #[serde(default = "meow")]
     voice: String,
@@ -110,6 +117,14 @@ struct File {
     mouth: Mouth,
     #[serde(default)]
     habits: Habits,
+    #[serde(default)]
+    feedback: Feedback,
+    #[serde(default)]
+    motion: Motion,
+    #[serde(default)]
+    idle: Idle,
+    #[serde(default)]
+    responses: BTreeMap<Trigger, Response>,
     #[serde(default)]
     nest: Nest,
     #[serde(default)]
@@ -260,6 +275,8 @@ pub enum Gait {
     #[default]
     Step,
     Hop,
+    Float,
+    Glide,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -291,14 +308,8 @@ pub enum NestStyle {
 }
 
 impl NestStyle {
-    pub const ALL: [NestStyle; 6] = [
-        NestStyle::Cushion,
-        NestStyle::Box,
-        NestStyle::Basket,
-        NestStyle::Grass,
-        NestStyle::Cloud,
-        NestStyle::Pad,
-    ];
+    pub const ALL: [NestStyle; 6] =
+        [NestStyle::Cushion, NestStyle::Box, NestStyle::Basket, NestStyle::Grass, NestStyle::Cloud, NestStyle::Pad];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -317,7 +328,9 @@ impl NestStyle {
             NestStyle::Cushion => ([0.937, 0.890, 0.816], [0.537, 0.659, 0.608], [0.714, 0.525, 0.361], NestBadge::Paw),
             NestStyle::Box => ([0.824, 0.667, 0.478], [0.953, 0.906, 0.824], [0.647, 0.467, 0.294], NestBadge::Paw),
             NestStyle::Basket => ([0.788, 0.604, 0.388], [0.925, 0.875, 0.784], [0.557, 0.369, 0.196], NestBadge::Bone),
-            NestStyle::Grass => ([0.475, 0.710, 0.380], [0.710, 0.855, 0.545], [0.957, 0.592, 0.663], NestBadge::Flower),
+            NestStyle::Grass => {
+                ([0.475, 0.710, 0.380], [0.710, 0.855, 0.545], [0.957, 0.592, 0.663], NestBadge::Flower)
+            }
             NestStyle::Cloud => ([0.941, 0.961, 0.988], [0.812, 0.890, 0.969], [0.945, 0.761, 0.349], NestBadge::Star),
             NestStyle::Pad => ([0.345, 0.384, 0.451], [0.220, 0.251, 0.306], [0.306, 0.816, 0.898], NestBadge::Bolt),
         }
@@ -397,12 +410,22 @@ pub enum Bone {
     Chest,
     Hips,
     Tail,
+    FrontLeft,
+    FrontRight,
+    BackLeft,
+    BackRight,
+    EarLeft,
+    EarRight,
 }
 
 /// A solid the pet has on top of the built-in ones: a muzzle, a hat, a horn.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Part {
+    pub id: Option<String>,
+    pub tint_to: Option<Hex>,
+    #[serde(default)]
+    pub foreground: bool,
     pub on: Bone,
     pub from: [f32; 3],
     pub to: Option<[f32; 3]>,
@@ -469,8 +492,16 @@ impl PoseName {
     const COUNT: usize = 7;
 }
 
-/// What an action answers to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Response {
+    Inherit,
+    Replace,
+    Overlay,
+    Disable,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Trigger {
     LeftClick,
@@ -487,10 +518,39 @@ pub enum Trigger {
     /// Over and over, once for every stride.
     Walk,
     Run,
+    DoubleClick,
+    MultiClick,
+    LongPress,
+    Release,
+    DragStart,
+    Drag,
+    DragEnd,
+    ScrollUp,
+    ScrollDown,
+    ScrollEnd,
+    MoveStart,
+    MoveStop,
+    SharpTurn,
+    SuddenStop,
+    SitDown,
+    LieDown,
+    FallAsleep,
+    Wake,
+    NestStart,
+    NestArrive,
+    InNest,
+    NestLeave,
+    LoadingStart,
+    Loading,
+    LoadingEnd,
+    VolumeUp,
+    VolumeDown,
+    Mute,
+    Unmute,
 }
 
 impl Trigger {
-    pub const ALL: [Trigger; 12] = [
+    pub const ALL: [Trigger; 41] = [
         Trigger::LeftClick,
         Trigger::RightClick,
         Trigger::MiddleClick,
@@ -503,6 +563,35 @@ impl Trigger {
         Trigger::Sleeping,
         Trigger::Walk,
         Trigger::Run,
+        Trigger::DoubleClick,
+        Trigger::MultiClick,
+        Trigger::LongPress,
+        Trigger::Release,
+        Trigger::DragStart,
+        Trigger::Drag,
+        Trigger::DragEnd,
+        Trigger::ScrollUp,
+        Trigger::ScrollDown,
+        Trigger::ScrollEnd,
+        Trigger::MoveStart,
+        Trigger::MoveStop,
+        Trigger::SharpTurn,
+        Trigger::SuddenStop,
+        Trigger::SitDown,
+        Trigger::LieDown,
+        Trigger::FallAsleep,
+        Trigger::Wake,
+        Trigger::NestStart,
+        Trigger::NestArrive,
+        Trigger::InNest,
+        Trigger::NestLeave,
+        Trigger::LoadingStart,
+        Trigger::Loading,
+        Trigger::LoadingEnd,
+        Trigger::VolumeUp,
+        Trigger::VolumeDown,
+        Trigger::Mute,
+        Trigger::Unmute,
     ];
 
     pub fn name(self) -> &'static str {
@@ -519,6 +608,35 @@ impl Trigger {
             Trigger::Sleeping => "sleeping",
             Trigger::Walk => "walk",
             Trigger::Run => "run",
+            Trigger::DoubleClick => "double_click",
+            Trigger::MultiClick => "multi_click",
+            Trigger::LongPress => "long_press",
+            Trigger::Release => "release",
+            Trigger::DragStart => "drag_start",
+            Trigger::Drag => "drag",
+            Trigger::DragEnd => "drag_end",
+            Trigger::ScrollUp => "scroll_up",
+            Trigger::ScrollDown => "scroll_down",
+            Trigger::ScrollEnd => "scroll_end",
+            Trigger::MoveStart => "move_start",
+            Trigger::MoveStop => "move_stop",
+            Trigger::SharpTurn => "sharp_turn",
+            Trigger::SuddenStop => "sudden_stop",
+            Trigger::SitDown => "sit_down",
+            Trigger::LieDown => "lie_down",
+            Trigger::FallAsleep => "fall_asleep",
+            Trigger::Wake => "wake",
+            Trigger::NestStart => "nest_start",
+            Trigger::NestArrive => "nest_arrive",
+            Trigger::InNest => "in_nest",
+            Trigger::NestLeave => "nest_leave",
+            Trigger::LoadingStart => "loading_start",
+            Trigger::Loading => "loading",
+            Trigger::LoadingEnd => "loading_end",
+            Trigger::VolumeUp => "volume_up",
+            Trigger::VolumeDown => "volume_down",
+            Trigger::Mute => "mute",
+            Trigger::Unmute => "unmute",
         }
     }
 
@@ -534,6 +652,10 @@ impl Trigger {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Effect {
+    Spark,
+    Ripple,
+    Notes,
+    Leaves,
     Hearts,
     Stars,
     /// Lines around the pointer, at the first `"hit"`.
@@ -543,6 +665,21 @@ pub enum Effect {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ActionFile {
+    #[serde(default)]
+    id: Option<String>,
+    #[serde(default)]
+    weight: Option<f32>,
+    #[serde(default)]
+    cooldown: f32,
+    #[serde(default)]
+    priority: i16,
+    #[serde(default)]
+    avoid_repeat: bool,
+    interruptible: Option<bool>,
+    hold: Option<[f32; 2]>,
+    when: Option<Condition>,
+    then: Option<String>,
+
     on: Trigger,
     seconds: Option<f32>,
     every: Option<[f32; 2]>,
@@ -551,8 +688,72 @@ struct ActionFile {
     effect: Option<Effect>,
     #[serde(default)]
     tracks: BTreeMap<Channel, Vec<Key>>,
+    #[serde(default)]
+    parts: BTreeMap<String, BTreeMap<PartChannel, Vec<Key>>>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Cue {
+    Meow,
+    Mew,
+    Pat,
+    Brush,
+    Fall,
+    Purr,
+    Sleep,
+    Off,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Prop {
+    #[default]
+    Yarn,
+    Bone,
+    Letter,
+    Orb,
+    Book,
+    Off,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Feedback {
+    pub prop: Prop,
+    pub hearts: bool,
+    pub stars: bool,
+    pub impact: bool,
+    pub sleep: bool,
+    pub purr: bool,
+    pub bubble: bool,
+    pub volume_badge: bool,
+    pub trail: bool,
+    pub accent: Hex,
+    pub sounds: BTreeMap<Cue, Cue>,
+    pub effects: BTreeMap<Trigger, Effect>,
+    pub event_sounds: BTreeMap<Trigger, Cue>,
+    pub silent: bool,
+}
+impl Default for Feedback {
+    fn default() -> Self {
+        Self {
+            prop: Prop::Yarn,
+            hearts: true,
+            stars: true,
+            impact: true,
+            sleep: true,
+            purr: true,
+            bubble: true,
+            volume_badge: true,
+            trail: false,
+            accent: Hex([0.15, 0.75, 0.83]),
+            sounds: Default::default(),
+            effects: Default::default(),
+            event_sounds: Default::default(),
+            silent: false,
+        }
+    }
+}
 /// A moment and the value at it, and whether it gets there with a blow.
 struct Key(f32, f32, bool);
 
@@ -681,6 +882,8 @@ channels! {
     LookX "look_x" 1.0 |p, v| p.look.x += v;
     LookY "look_y" 1.0 |p, v| p.look.y += v;
     EyeOpen "eye_open" 1.0 |p, v| p.eye_open += v;
+    EyeLeft "eye_open_left" 1.0 |p,v| p.eye_delta[0]+=v;
+    EyeRight "eye_open_right" 1.0 |p,v| p.eye_delta[1]+=v;
     EyeHappy "eye_happy" 1.0 |p, v| p.eye_happy += v;
 }
 
@@ -698,38 +901,103 @@ impl Channel {
 /// The keys of one channel: a time from 0 to 1, a value, and whether the
 /// value is slammed into.
 type Keys = Vec<(f32, f32, bool)>;
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum PartChannel {
+    X,
+    Y,
+    Z,
+    RotateX,
+    RotateY,
+    RotateZ,
+    Scale,
+    Opacity,
+    Tint,
+}
 
 /// Something it does in answer to a trigger, instead of what it would do.
 #[derive(Clone, Debug)]
 pub struct Action {
+    pub id: Option<String>,
+    pub weight: f32,
+    pub cooldown: f32,
+    pub priority: i16,
+    pub avoid_repeat: bool,
+    pub interruptible: Option<bool>,
+    pub hold: Option<[f32; 2]>,
+    pub when: Option<Condition>,
+    pub then: Option<String>,
+    pub continuation: bool,
     pub on: Trigger,
     pub seconds: f32,
     pub every: [f32; 2],
     pub say: String,
     pub effect: Option<Effect>,
     tracks: Vec<(Channel, Keys)>,
+    pub(crate) parts: Vec<(String, PartChannel, Keys)>,
 }
 
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Condition {
+    pub posture: Option<Posture>,
+    pub recent_count_min: Option<usize>,
+    pub within: Option<f32>,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Posture {
+    Stand,
+    Sit,
+    Lie,
+    Sleep,
+    Moving,
+    Nest,
+}
 impl Action {
+    pub fn phase(&self, u: f32) -> f32 {
+        if let Some([a, b]) = self.hold {
+            if u < a {
+                0.5 * u / a
+            } else if u <= b {
+                0.5
+            } else {
+                0.5 + 0.5 * (u - b) / (1. - b)
+            }
+        } else {
+            u
+        }
+    }
     pub fn moves(&self, channel: Channel) -> bool {
         self.tracks.iter().any(|(c, _)| *c == channel)
     }
 
     /// How far `channel` is moved at `u`, from 0 at the start to 1 at the end.
     pub fn value(&self, channel: Channel, u: f32) -> f32 {
-        self.tracks.iter().find(|(c, _)| *c == channel).map_or(0.0, |(_, keys)| pose::hermite(keys, u))
+        self.tracks.iter().find(|(c, _)| *c == channel).map_or(0.0, |(_, keys)| pose::hermite(keys, self.phase(u)))
     }
 
     pub fn add_to(&self, pose: &mut Pose, u: f32, weight: f32) {
         for (channel, keys) in &self.tracks {
-            channel.add(pose, pose::hermite(keys, u) * weight);
+            channel.add(pose, pose::hermite(keys, self.phase(u)) * weight);
         }
     }
 
     /// When its first blow lands.
     pub fn hit(&self) -> f32 {
-        let hits = self.tracks.iter().flat_map(|(_, keys)| keys).filter(|k| k.2).map(|k| k.0);
-        hits.reduce(f32::min).unwrap_or(0.4)
+        let hits = self
+            .tracks
+            .iter()
+            .flat_map(|(_, keys)| keys)
+            .chain(self.parts.iter().flat_map(|(_, _, keys)| keys))
+            .filter(|k| k.2)
+            .map(|k| k.0);
+        let hit = hits.reduce(f32::min).unwrap_or(0.4);
+        if let Some([a, b]) = self.hold {
+            if hit <= 0.5 { hit * 2. * a } else { b + (hit - 0.5) * 2. * (1. - b) }
+        } else {
+            hit
+        }
     }
 }
 
@@ -738,6 +1006,12 @@ impl Default for Manner {
         Manner {
             voice: meow(),
             habits: Habits::default(),
+            motion: Motion::default(),
+            idle: Idle::default(),
+            feedback: Feedback::default(),
+            library: None,
+            grip: None,
+            responses: Default::default(),
             poses: [bytemuck::Zeroable::zeroed(); PoseName::COUNT],
             actions: vec![],
         }
@@ -745,6 +1019,50 @@ impl Default for Manner {
 }
 
 impl Manner {
+    pub fn response(&self, on: Trigger) -> Response {
+        self.responses.get(&on).copied().unwrap_or_else(|| {
+            if self.actions.iter().any(|a| a.on == on) { Response::Replace } else { Response::Inherit }
+        })
+    }
+
+    pub fn warnings(&self) -> Vec<String> {
+        let h = &self.habits;
+        let mut out = Vec::new();
+        for (i, a) in self.actions.iter().enumerate() {
+            if a.continuation {
+                continue;
+            }
+            if a.on.loops()
+                && self.actions[..i]
+                    .iter()
+                    .any(|b| b.on == a.on && a.tracks.iter().any(|(channel, _)| b.moves(*channel)))
+            {
+                out.push(format!("action {} ({}) adds to another track on the same channel", i + 1, a.on.name()));
+            }
+            // play_tricks waits for a 95% blend before arming a rest timer.
+            let window = match a.on {
+                Trigger::Standing => h.sit_after - 0.5,
+                Trigger::Sitting => h.lie_after - h.sit_after - 0.6,
+                Trigger::Lying => h.sleep_after - h.lie_after - 1.0,
+                _ => continue,
+            };
+            let why = if a.every[0] >= window {
+                "unreachable"
+            } else if a.every[1] + a.seconds > window {
+                "may not finish"
+            } else {
+                continue;
+            };
+            out.push(format!(
+                "action {} ({}) {why} in normal idle, about {:.2}s available",
+                i + 1,
+                a.on.name(),
+                window.max(0.)
+            ));
+        }
+        out
+    }
+
     /// The pet's own version of the built-in `pose`.
     pub fn own(&self, name: PoseName, pose: Pose) -> Pose {
         pose.plus(&self.poses[name as usize])
@@ -755,7 +1073,16 @@ impl Manner {
     }
 
     fn new(file: &File, voice: String, actions: Vec<Action>) -> Self {
-        let mut manner = Manner { voice, habits: file.habits.clone(), actions, ..Default::default() };
+        let mut manner = Manner {
+            voice,
+            feedback: file.feedback.clone(),
+            motion: file.motion,
+            idle: file.idle,
+            responses: file.responses.clone(),
+            habits: file.habits.clone(),
+            actions,
+            ..Default::default()
+        };
         for (&name, changes) in &file.poses {
             for (channel, &by) in changes {
                 channel.add(&mut manner.poses[name as usize], by);
@@ -835,8 +1162,17 @@ fn check_look(file: &File, bad: &mut Problems) {
     bad.range("mouth.up", file.mouth.up, -10.0, 10.0);
 
     let count = |mirror: bool| if mirror { 2 } else { 1 };
+    let mut ids = std::collections::BTreeSet::new();
     let mut colors: Vec<Hex> = vec![];
     for (i, part) in file.parts.iter().enumerate() {
+        if let Some(id) = &part.id
+            && (id.trim().is_empty() || !ids.insert(id))
+        {
+            bad.add("empty or duplicate part id");
+        }
+        if part.tint_to.is_some() && !part.foreground {
+            bad.add("tint_to needs foreground = true");
+        }
         for at in part.from.into_iter().chain(part.to.into_iter().flatten()) {
             bad.range(format_args!("a coordinate of parts[{i}]"), at, -45.0, 45.0);
         }
@@ -884,13 +1220,93 @@ fn check_look(file: &File, bad: &mut Problems) {
     }
 }
 
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Motion {
+    pub inertia: f32,
+    pub bounce: f32,
+    pub turn_speed: f32,
+    pub follow_distance: f32,
+    pub reaction_speed: f32,
+    pub stride_rate: f32,
+}
+impl Default for Motion {
+    fn default() -> Self {
+        Self { inertia: 1., bounce: 1., turn_speed: 1., follow_distance: 36., reaction_speed: 1., stride_rate: 1. }
+    }
+}
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Idle {
+    pub breathing: f32,
+    pub breath_rate: f32,
+    pub blinking: bool,
+    pub stretch: bool,
+    pub ear_twitch: f32,
+    pub tail_sway: f32,
+    pub sway: f32,
+    pub look_at_cursor: bool,
+    pub blink_interval: [f32; 2],
+}
+impl Default for Idle {
+    fn default() -> Self {
+        Self {
+            breathing: 1.,
+            breath_rate: 1.,
+            blinking: true,
+            stretch: true,
+            ear_twitch: 1.,
+            tail_sway: 1.,
+            sway: 1.,
+            look_at_cursor: true,
+            blink_interval: [1.8, 4.5],
+        }
+    }
+}
+fn check_motion(m: Motion, i: Idle, bad: &mut Problems) {
+    for (key, value) in [
+        ("motion.inertia", m.inertia),
+        ("motion.bounce", m.bounce),
+        ("idle.breathing", i.breathing),
+        ("idle.ear_twitch", i.ear_twitch),
+        ("idle.sway", i.sway),
+        ("idle.tail_sway", i.tail_sway),
+    ] {
+        bad.range(key, value, 0., 2.);
+    }
+    for (key, value) in [
+        ("motion.turn_speed", m.turn_speed),
+        ("motion.stride_rate", m.stride_rate),
+        ("motion.reaction_speed", m.reaction_speed),
+        ("idle.breath_rate", i.breath_rate),
+    ] {
+        bad.range(key, value, 0.5, 1.5);
+    }
+    bad.range("motion.follow_distance", m.follow_distance, 24., 64.);
+    bad.range("idle.blink_interval", i.blink_interval[0], 0.3, 300.);
+    bad.range("idle.blink_interval", i.blink_interval[1], i.blink_interval[0], 300.);
+}
 fn check_manner(file: &File, bad: &mut Problems) {
-    let habits = &file.habits;
+    check_motion(file.motion, file.idle, bad);
+    for (on, mode) in &file.responses {
+        if on.loops() || on.rests() {
+            bad.add(format!("{} uses habits or tracks, not responses", on.name()));
+        }
+        if matches!(mode, Response::Replace | Response::Overlay) && !file.actions.iter().any(|a| a.on == *on) {
+            bad.add(format!("{} requires an action", on.name()));
+        }
+    }
+    check_habits(&file.habits, bad);
+    check_poses(file, bad);
+}
+fn check_habits(habits: &Habits, bad: &mut Problems) {
     bad.range("habits.sit_after", habits.sit_after, 1.0, 3600.0);
     bad.range("habits.sleep_after", habits.sleep_after, 1.0, 7200.0);
     if !(habits.sit_after < habits.lie_after && habits.lie_after < habits.sleep_after) {
         bad.add("habits: sit_after has to be less than lie_after, and that less than sleep_after");
     }
+}
+fn check_poses(file: &File, bad: &mut Problems) {
     for (name, changes) in &file.poses {
         for (channel, &by) in changes {
             let what = format!("{} of poses.{name:?}", channel.name()).to_lowercase();
@@ -903,7 +1319,7 @@ fn check_manner(file: &File, bad: &mut Problems) {
     }
 }
 
-fn check_action(i: usize, from: ActionFile, bad: &mut Problems) -> Action {
+fn check_action(i: usize, from: ActionFile, parts: &[Part], bad: &mut Problems) -> Action {
     let what = format!("actions[{i}] (on {})", from.on.name());
     if from.on.loops() {
         if from.seconds.is_some() || !from.say.is_empty() || from.effect.is_some() {
@@ -919,11 +1335,41 @@ fn check_action(i: usize, from: ActionFile, bad: &mut Problems) -> Action {
     }
     let every = from.every.unwrap_or(if from.on == Trigger::Standing { [1.5, 4.0] } else { [12.0, 30.0] });
     bad.range(format_args!("{what}: every"), every[0], 0.5, 3600.0);
-    if every[1] < every[0] {
+    if !every[1].is_finite() || every[1] < every[0] {
         bad.add(format!("{what}: every is [shortest, longest]"));
     }
+    let weight = from.weight.unwrap_or(1.);
+    bad.range(format_args!("{what}.weight"), weight, 0.001, 10000.);
+    bad.range(format_args!("{what}.cooldown"), from.cooldown, 0., 3600.);
+    if from.on.loops()
+        && (from.weight.is_some()
+            || from.cooldown != 0.
+            || from.priority != 0
+            || from.avoid_repeat
+            || from.interruptible.is_some()
+            || from.when.is_some()
+            || from.then.is_some()
+            || from.hold.is_some())
+    {
+        bad.add(format!("{what}: scheduling is not available for strides"));
+    }
+    if let Some([a, b]) = from.hold
+        && !(a > 0. && a < b && b < 1.)
+    {
+        bad.add(format!("{what}: hold requires 0 < start < end < 1"));
+    }
+    if let Some(c) = &from.when {
+        if c.within.is_some() != c.recent_count_min.is_some()
+            || c.recent_count_min.is_some_and(|n| !(1..=16).contains(&n) || from.on.rests())
+        {
+            bad.add(format!("{what}: pair recent_count_min (1..16) with within on an event"));
+        }
+        if let Some(w) = c.within {
+            bad.range("when.within", w, 0.01, 300.);
+        }
+    }
     let say = bad.speech(format_args!("{what}: say"), &from.say);
-    if from.tracks.is_empty() && say.is_empty() && from.effect.is_none() {
+    if from.tracks.is_empty() && from.parts.is_empty() && say.is_empty() && from.effect.is_none() {
         bad.add(format!("{what} does nothing: it needs tracks, say or effect"));
     }
     for (&channel, keys) in &from.tracks {
@@ -954,15 +1400,73 @@ fn check_action(i: usize, from: ActionFile, bad: &mut Problems) -> Action {
             bad.add(format!("{what} has to start at 0 and end at {end}, or it would jerk"));
         }
     }
+    let mut part_keys = vec![];
+    for (id, channels) in from.parts {
+        use PartChannel::*;
+        let Some(part) = parts.iter().find(|p| p.id.as_ref() == Some(&id)) else {
+            bad.add(format!("{what}: unknown part {id}"));
+            continue;
+        };
+        if channels.is_empty() {
+            bad.add(format!("{id}: missing tracks"));
+        }
+        for (ch, keys) in channels {
+            let (lo, hi) = match ch {
+                X | Y | Z => (-45., 45.),
+                RotateX | RotateY | RotateZ => (-1080., 1080.),
+                Scale => (-1., 2.),
+                Opacity | Tint => {
+                    if !part.foreground || (ch == Tint && part.tint_to.is_none()) {
+                        bad.add(format!("{id}: opacity/tint require foreground and tint needs tint_to"));
+                    }
+                    if ch == Opacity { (-1., 0.) } else { (0., 1.) }
+                }
+            };
+            if !(2..=MAX_KEYS).contains(&keys.len())
+                || keys[0].0 != 0.
+                || keys.last().unwrap().0 != 1.
+                || !keys.is_sorted_by(|a, b| a.0 < b.0)
+                || keys.iter().any(|k| !(lo..=hi).contains(&k.1))
+                || keys[0].1 != keys.last().unwrap().1
+                || (!from.on.loops() && keys[0].1 != 0.)
+            {
+                bad.add(format!("{what}: invalid {id}.{ch:?} range, keys or endpoints"));
+            }
+            part_keys.push((id.clone(), ch, keys.into_iter().map(|k| (k.0, k.1, k.2)).collect()));
+        }
+    }
     let tracks = from.tracks.into_iter().map(|(c, keys)| (c, keys.iter().map(|k| (k.0, k.1, k.2)).collect()));
-    Action { on: from.on, seconds, every, say, effect: from.effect, tracks: tracks.collect() }
+    Action {
+        parts: part_keys,
+        id: from.id,
+        weight,
+        cooldown: from.cooldown,
+        priority: from.priority,
+        avoid_repeat: from.avoid_repeat,
+        interruptible: from.interruptible,
+        when: from.when,
+        hold: from.hold,
+        then: from.then,
+        continuation: false,
+        on: from.on,
+        seconds,
+        every,
+        say,
+        effect: from.effect,
+        tracks: tracks.collect(),
+    }
 }
 
 /// What Codex writes, and what this app can be told besides.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SheetFile {
+    cat_cursor: Option<crate::sprite::Library>,
     display_name: String,
+    #[serde(default)]
+    author: String,
+    #[serde(default)]
+    description: String,
     spritesheet_path: String,
     #[serde(default = "one")]
     scale: f32,
@@ -993,6 +1497,11 @@ impl SheetFile {
         check_name(&file.display_name, &mut bad);
         bad.range("scale", file.scale, 0.5, 1.4);
         check_nest(&file.nest, &mut bad);
+        if let Some(lib) = &file.cat_cursor {
+            lib.validate()?;
+            check_motion(lib.motion, Idle::default(), &mut bad);
+            check_habits(&lib.habits, &mut bad);
+        }
         file.voice = bad.speech("voice", &file.voice);
         // A pet has no business outside its folder.
         let path = Path::new(&file.spritesheet_path);
@@ -1016,9 +1525,8 @@ fn read_text(path: &Path) -> Result<String, String> {
     String::from_utf8(read(path, MAX_TEXT)?).map_err(|_| format!("{} is not UTF-8 text", path.display()))
 }
 
-/// The id of the pet in `folder`, or why it cannot have one.
-pub fn id_of(folder: &Path) -> Result<String, String> {
-    let id = folder.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+/// Checks whether `id` is a valid custom pet identifier (excluding built-in names).
+pub fn validate_id(id: &str) -> Result<String, String> {
     // The settings keep it on a line of its own, without the space around it.
     let plain = id.trim() == id && !id.starts_with('.') && !id.chars().any(char::is_control);
     if id.is_empty() || !plain || id.chars().count() > 40 {
@@ -1028,6 +1536,12 @@ pub fn id_of(folder: &Path) -> Result<String, String> {
         return Err(format!("{id} is the name of a built-in pet; call the folder something else"));
     }
     Ok(id.into())
+}
+
+/// The id of the pet in `folder`, or why it cannot have one.
+pub fn id_of(folder: &Path) -> Result<String, String> {
+    let id = folder.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+    validate_id(id)
 }
 
 /// The name of the pet in `folder`, without looking at its images.
@@ -1059,11 +1573,77 @@ impl Pet {
             bad.add(format!("there are {} actions, but only {MAX_ACTIONS} fit", file.actions.len()));
         }
         let actions = std::mem::take(&mut file.actions);
-        let actions = actions.into_iter().enumerate().map(|(i, a)| check_action(i, a, &mut bad)).collect();
+        let mut actions: Vec<_> =
+            actions.into_iter().enumerate().map(|(i, a)| check_action(i, a, &file.parts, &mut bad)).collect();
+        if actions.len() <= MAX_ACTIONS {
+            let mut ids = BTreeMap::new();
+            for (i, a) in actions.iter().enumerate() {
+                if let Some(id) = &a.id
+                    && (id.trim().is_empty() || ids.insert(id.clone(), i).is_some())
+                {
+                    bad.add(format!("empty or duplicate action id {id}"));
+                }
+            }
+            for start in 0..actions.len() {
+                let mut n = start;
+                for depth in 0..=actions.len() {
+                    let Some(target) = &actions[n].then else { break };
+                    let Some(&next) = ids.get(target) else {
+                        bad.add(format!("unknown action {target}"));
+                        break;
+                    };
+                    if actions[next].on != actions[n].on || depth >= actions.len() {
+                        bad.add("then must be acyclic and use the same trigger");
+                        break;
+                    }
+                    actions[next].continuation = true;
+                    n = next;
+                }
+            }
+        }
         let manner = Arc::new(Manner::new(&file, voice, actions));
-        let File { name, colors, shape, ears, tail, eyes, mouth, nest, parts, marks, .. } = file;
+        let File { name, author, description, colors, shape, ears, tail, eyes, mouth, nest, parts, marks, .. } = file;
         let rig = Rig { colors, shape, ears, tail, eyes, mouth, parts, marks };
-        bad.end(Pet { id: id.into(), name, manner, nest, look: Look::Rig(Box::new(rig)) })
+        bad.end(Pet { id: id.into(), name, author, description, manner, nest, look: Look::Rig(Box::new(rig)) })
+    }
+
+    pub fn from_sheet(id: &str, text: &str, image: &[u8]) -> Result<Self, String> {
+        let file = SheetFile::parse(text)?;
+        if image.len() as u64 > MAX_IMAGE {
+            return Err(format!(
+                "{} is {} KB, but at most {} KB will do",
+                file.spritesheet_path,
+                image.len() / 1024,
+                MAX_IMAGE / 1024
+            ));
+        }
+        let path = &file.spritesheet_path;
+        let atlas =
+            Atlas::load(image, path, file.scale, file.cat_cursor.as_ref()).map_err(|e| format!("{path}: {e}"))?;
+        let mut manner = Manner { voice: file.voice, ..Default::default() };
+        if let Some(lib) = file.cat_cursor {
+            manner.grip = lib.prop_anchor.map(|pt| atlas.point(pt));
+            manner.feedback = lib.feedback.clone();
+            manner.habits = lib.habits.clone();
+            manner.motion = lib.motion;
+            manner.responses = lib.responses.clone();
+            for on in Trigger::ALL {
+                if lib.bound(on) {
+                    manner.responses.entry(on).or_insert(Response::Replace);
+                }
+            }
+            manner.library = Some(Arc::new(lib));
+        }
+        let manner = Arc::new(manner);
+        Ok(Pet {
+            id: id.into(),
+            name: file.display_name,
+            author: file.author,
+            description: file.description,
+            manner,
+            nest: file.nest,
+            look: Look::Sheet(Box::new(atlas)),
+        })
     }
 
     pub fn built_in(id: &str) -> Option<Self> {
@@ -1082,12 +1662,10 @@ impl Pet {
         if !sheet.exists() {
             return Err(format!("there is no {RIG_FILE} and no {SHEET_FILE} in {}", folder.display()));
         }
-        let file = SheetFile::parse(&read_text(&sheet)?)?;
+        let text = read_text(&sheet)?;
+        let file = SheetFile::parse(&text)?;
         let image = read(&folder.join(&file.spritesheet_path), MAX_IMAGE)?;
-        let path = &file.spritesheet_path;
-        let atlas = Atlas::decode(&image, path, file.scale).map_err(|e| format!("{path}: {e}"))?;
-        let manner = Arc::new(Manner { voice: file.voice, ..Default::default() });
-        Ok(Pet { id, name: file.display_name, manner, nest: file.nest, look: Look::Sheet(Box::new(atlas)) })
+        Self::from_sheet(&id, &text, &image)
     }
 
     pub fn atlas(&self) -> Option<&Atlas> {
@@ -1146,7 +1724,8 @@ pub(crate) fn busiest(ears: &str) -> String {
     for trigger in Trigger::ALL {
         let (more, last) =
             if trigger.loops() { ("", 0) } else { ("seconds = 0.8\nsay = \"!?~.WWMM\"\neffect = \"stars\"\n", 0) };
-        writeln!(text, "[[actions]]\non = \"{}\"\n{more}[actions.tracks]", trigger.name()).expect("writing to a string works");
+        writeln!(text, "[[actions]]\non = \"{}\"\n{more}[actions.tracks]", trigger.name())
+            .expect("writing to a string works");
         for channel in Channel::ALL {
             if channel.is_joint() || *channel == Channel::Mouth || !trigger.loops() {
                 writeln!(text, "{} = [[0, 0], [0.5, {}, \"hit\"], [1, {last}]]", channel.name(), channel.most())
@@ -1189,7 +1768,8 @@ mod tests {
 
     #[test]
     fn changes_poses_and_leg_length() {
-        let pet = pet("[shape]\nleg_length = 0.8\n[poses.stand]\nhead_y = 3\nhead_pitch = 10\n").unwrap_or_else(|e| panic!("{e}"));
+        let pet = pet("[shape]\nleg_length = 0.8\n[poses.stand]\nhead_y = 3\nhead_pitch = 10\n")
+            .unwrap_or_else(|e| panic!("{e}"));
         let (own, usual) = (pet.manner.stand(), pose::stand());
         assert!((own.pelvis.y - usual.pelvis.y + 4.7).abs() < 1e-4);
         assert!((own.head.y - usual.head.y - 3.0 + 4.7).abs() < 1e-4);
@@ -1214,15 +1794,23 @@ mod tests {
             ("[ears]\nshape = \"square\"\n", "square"),
             ("[shape]\nbelly = nan\n", "belly"),
             ("[[marks]]\non = \"head\"\nshape = \"oval\"\nat = [0, 0]\nto = [9, 9]\ncolor = \"#000000\"\n", "oval"),
-            ("[[marks]]\non = \"body\"\nshape = \"stripe\"\nat = [9, 0]\nto = [1, 9]\nwidth = 1\ncolor = \"#000000\"\n", "marks[0] is 9"),
+            (
+                "[[marks]]\non = \"body\"\nshape = \"stripe\"\nat = [9, 0]\nto = [1, 9]\nwidth = 1\ncolor = \"#000000\"\n",
+                "marks[0] is 9",
+            ),
         ] {
             assert!(wrong(more).contains(says), "no \"{says}\" in: {}", wrong(more));
         }
-        assert!(Pet::from_toml("t", &format!("format = 2\nname = \"T\"\n{COLORS}")).is_err_and(|e| e.contains("format")));
+        assert!(
+            Pet::from_toml("t", &format!("format = 2\nname = \"T\"\n{COLORS}")).is_err_and(|e| e.contains("format"))
+        );
         let color = COLORS.replace("#EE8E35", "orange");
-        assert!(Pet::from_toml("t", &format!("format = 1\nname = \"T\"\n{color}")).is_err_and(|e| e.contains("#EE8E35")));
-        let many: String =
-            (0..6).map(|i| format!("[[parts]]\non = \"head\"\nfrom = [0, 0, 9]\nradius = 2\ncolor = \"#00000{i}\"\n")).collect();
+        assert!(
+            Pet::from_toml("t", &format!("format = 1\nname = \"T\"\n{color}")).is_err_and(|e| e.contains("#EE8E35"))
+        );
+        let many: String = (0..6)
+            .map(|i| format!("[[parts]]\non = \"head\"\nfrom = [0, 0, 9]\nradius = 2\ncolor = \"#00000{i}\"\n"))
+            .collect();
         assert!(wrong(&many).contains("6 different colors"));
     }
 
@@ -1251,7 +1839,10 @@ mod tests {
 
     #[test]
     fn plays_an_action_along_its_keys() {
-        let text = action("shake", "seconds = 1\ntracks = { flip = [[0, 0], [1, 720]], jump = [[0, 0], [0.4, 20], [0.6, 5, \"hit\"], [1, 0]] }");
+        let text = action(
+            "shake",
+            "seconds = 1\ntracks = { flip = [[0, 0], [1, 720]], jump = [[0, 0], [0.4, 20], [0.6, 5, \"hit\"], [1, 0]] }",
+        );
         let pet = pet(&text).unwrap_or_else(|e| panic!("{e}"));
         let action = &pet.manner.actions[0];
         assert_eq!([0.0, 0.4, 0.6, 1.0].map(|u| action.value(Channel::Jump, u)), [0.0, 20.0, 5.0, 0.0]);

@@ -190,7 +190,7 @@ tail_curl_up = [[0, 0], [0.3, 45], [0.75, 45], [1, 0]]
 [[actions]]
 on = "standing"
 seconds = 1.8
-every = [1.8, 4.2]
+every = [1.8, 3.5]
 
 [actions.tracks]
 ear_back_left = [[0, 0], [0.18, 48], [0.42, 45], [0.55, 0], [1, 0]]
@@ -206,7 +206,7 @@ tail_curl_side = [[0, 0], [0.3, 56], [0.6, -56], [0.85, 36], [1, 0]]
 [[actions]]
 on = "sitting"
 seconds = 3.0
-every = [7, 16]
+every = [1.8, 3.2]
 
 [actions.tracks]
 front_left_y = [[0, 0], [0.12, 34], [0.26, 25], [0.4, 36], [0.54, 25], [0.68, 35], [0.84, 28], [1, 0]]

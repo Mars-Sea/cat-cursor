@@ -10,7 +10,7 @@ pub struct Signals {
     /// positive scrolls down the page (forward roll), negative scrolls up (backward roll).
     pub scroll: f32,
     pub loading: bool,
-    pub volume: bool,
+    pub volume: Option<cat_cursor::volume::Volume>,
 }
 
 #[cfg(target_os = "macos")]

@@ -87,6 +87,20 @@ mod tests {
     }
 
     #[test]
+    fn sprite_examples_are_valid_json_and_extensions() {
+        let sheets = blocks("json");
+        assert!(!sheets.is_empty());
+        for block in sheets {
+            let json: serde_json::Value = serde_json::from_str(&block).unwrap();
+            assert!(json["spritesheetPath"].is_string() && json["displayName"].is_string());
+            if let Some(data) = json.get("catCursor") {
+                let lib: cat_cursor::sprite::Library = serde_json::from_value(data.clone()).unwrap();
+                lib.validate().unwrap();
+            }
+        }
+    }
+
+    #[test]
     fn knows_every_trigger_and_channel() {
         let names = Trigger::ALL
             .iter()

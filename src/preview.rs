@@ -6,6 +6,7 @@ use crate::pet::{Manner, Pet, Trigger};
 use crate::render::{Error, Renderer};
 use crate::signals::Shake;
 use crate::sprite::Player;
+use crate::volume::{Change, Volume};
 use glam::{Vec2, vec2};
 use std::{f32::consts::PI, fs::File, io, path::Path, sync::Arc};
 
@@ -77,7 +78,7 @@ impl Actor {
     fn step(&mut self) {
         self.cat.update(DT, self.input);
         self.player.step(&self.cat, DT);
-        (self.input.shake, self.input.meow) = (None, false);
+        (self.input.shake, self.input.volume) = (None, None);
     }
 
     pub fn wait(&mut self, seconds: f32) {
@@ -156,10 +157,7 @@ fn tile(label: &str, actor: Actor) -> Tile {
 }
 
 fn nest_tile(label: &str, actor: Option<Actor>) -> Tile {
-    Tile {
-        label: label.to_uppercase().replace('_', " "),
-        content: actor.map_or(Content::Nest, Content::PetInNest),
-    }
+    Tile { label: label.to_uppercase().replace('_', " "), content: actor.map_or(Content::Nest, Content::PetInNest) }
 }
 
 /// The pet doing its action number `index`, in `count` moments of it.
@@ -176,8 +174,7 @@ fn moments(manner: &Arc<Manner>, index: usize, count: usize) -> Vec<Tile> {
             (0..count).map(|i| Actor::moving(manner, 0.0, 320.0, 2.0 + moment(i) * rate)).collect()
         }
         on => {
-            let mut actor =
-                if on.rests() { Actor::resting(manner, on) } else { Actor::settled(manner, 2.2, 0.5) };
+            let mut actor = if on.rests() { Actor::resting(manner, on) } else { Actor::settled(manner, 2.2, 0.5) };
             actor.cat.perform(index);
             (0..count)
                 .map(|_| {
@@ -205,38 +202,46 @@ fn overview(manner: &Arc<Manner>) -> (Vec<Tile>, Vec<Vec<Tile>>) {
         tile("side", Actor::moving(manner, 0.0, 55.0, 2.4)),
         tile("back", Actor::moving(manner, -PI / 2.2, 55.0, 2.4)),
     ];
-    let mut rows = vec![
-        (0..4)
-            .map(|i| (if i == 0 { "walk" } else { "" }, Actor::moving(manner, 0.0, 55.0, 2.4 + i as f32 * 0.16)))
-            .chain((0..4).map(|i| {
-                (if i == 0 { "run" } else { "" }, Actor::moving(manner, 0.0, 320.0, 2.0 + i as f32 * 0.06))
-            }))
-            .map(|(label, actor)| tile(label, actor))
-            .collect(),
+    let mut rows =
         vec![
-            tile("sit", rests(Trigger::Sitting)),
-            tile("lie", rests(Trigger::Lying)),
-            tile("sleep", rests(Trigger::Sleeping)),
-            tile("left click", settled().after(|input| input.buttons[0] = true, 0.13)),
-            tile("right click", settled().after(|input| input.buttons[1] = true, 0.13)),
-            tile("middle click", settled().after(|input| input.buttons[2] = true, 0.13)),
-            tile("scroll", settled().after(|input| input.scroll = 40.0, 0.4)),
-            tile("volume", settled().after(|input| input.meow = true, 0.35)),
-        ],
-        vec![
-            tile("shake", settled().after(|input| input.shake = Some(Shake::Gentle), 1.0)),
-            tile("hard shake", settled().after(|input| input.shake = Some(Shake::Hard), 1.4)),
-            tile("loading", settled().after(|input| input.loading = true, 1.5)),
-            tile("drag", {
-                let mut actor = settled();
-                actor.input.buttons[0] = true;
-                actor.go(0.0, 125.0, 0.5);
-                actor
-            }),
-            nest_tile("nest", None),
-            nest_tile("in nest", Some(Actor::in_nest(manner))),
-        ],
-    ];
+            (0..4)
+                .map(|i| (if i == 0 { "walk" } else { "" }, Actor::moving(manner, 0.0, 55.0, 2.4 + i as f32 * 0.16)))
+                .chain((0..4).map(|i| {
+                    (if i == 0 { "run" } else { "" }, Actor::moving(manner, 0.0, 320.0, 2.0 + i as f32 * 0.06))
+                }))
+                .map(|(label, actor)| tile(label, actor))
+                .collect(),
+            vec![
+                tile("sit", rests(Trigger::Sitting)),
+                tile("lie", rests(Trigger::Lying)),
+                tile("sleep", rests(Trigger::Sleeping)),
+                tile("left click", settled().after(|input| input.buttons[0] = true, 0.13)),
+                tile("right click", settled().after(|input| input.buttons[1] = true, 0.13)),
+                tile("middle click", settled().after(|input| input.buttons[2] = true, 0.13)),
+                tile("scroll", settled().after(|input| input.scroll = 40.0, 0.4)),
+                tile("volume", settled().after(|input| input.volume = Some(Volume::key(Change::Up)), 0.35)),
+            ],
+            vec![
+                tile("shake", settled().after(|input| input.shake = Some(Shake::Gentle), 1.0)),
+                tile("hard shake", settled().after(|input| input.shake = Some(Shake::Hard), 1.4)),
+                tile("loading", settled().after(|input| input.loading = true, 1.5)),
+                tile("drag", {
+                    let mut actor = settled();
+                    actor.input.buttons[0] = true;
+                    actor.go(0.0, 125.0, 0.5);
+                    actor
+                }),
+                tile("yarn", {
+                    let mut actor = settled();
+                    actor.cat.yarn_enabled = true;
+                    actor.input.buttons[0] = true;
+                    actor.go(0.0, 125.0, 0.5);
+                    actor
+                }),
+                nest_tile("nest", None),
+                nest_tile("in nest", Some(Actor::in_nest(manner))),
+            ],
+        ];
     rows.extend((0..manner.actions.len()).map(|i| moments(manner, i, 8)));
     (large, rows)
 }
@@ -266,7 +271,11 @@ fn draw(renderer: &mut Renderer, pet: &Pet, rows: Vec<Vec<Tile>>, columns: &[u32
             }
             let cut_off = match content {
                 Content::Pet(actor) => {
-                    let image = renderer.image(&pet.figure(&actor.cat, &actor.player), ANCHOR * unit, unit, side)?;
+                    let figure = pet.figure(&actor.cat, &actor.player);
+                    if figure.overflowed {
+                        warnings.push(format!("row {}, picture {} exceeded drawing limits", n + 1, x + 1));
+                    }
+                    let image = renderer.image(&figure, ANCHOR * unit, unit, side)?;
                     let cut = is_cut_off(&image, side);
                     sheet.put(x as u32 * side, y, side, &image);
                     cut
@@ -279,7 +288,11 @@ fn draw(renderer: &mut Renderer, pet: &Pet, rows: Vec<Vec<Tile>>, columns: &[u32
                 }
                 Content::PetInNest(actor) => {
                     let bed = renderer.image(&pet.nest_figure(1.0), ANCHOR * unit, unit, side)?;
-                    let image = renderer.image(&pet.figure(&actor.cat, &actor.player), ANCHOR * unit, unit, side)?;
+                    let figure = pet.figure(&actor.cat, &actor.player);
+                    if figure.overflowed {
+                        warnings.push(format!("row {}, picture {} exceeded drawing limits", n + 1, x + 1));
+                    }
+                    let image = renderer.image(&figure, ANCHOR * unit, unit, side)?;
                     let cut = is_cut_off(&bed, side) || is_cut_off(&image, side);
                     sheet.put(x as u32 * side, y, side, &bed);
                     sheet.put(x as u32 * side, y, side, &image);
@@ -302,6 +315,31 @@ fn draw(renderer: &mut Renderer, pet: &Pet, rows: Vec<Vec<Tile>>, columns: &[u32
     Ok(Preview { sheet, legend, warnings })
 }
 
+/// Output feedback without accessing the system volume or playing sounds.
+pub fn preview_volume(renderer: &mut Renderer, pet: &Pet) -> Result<Preview, Error> {
+    let rows = [
+        ("up", Change::Up, Some(0.76)),
+        ("down", Change::Down, Some(0.28)),
+        ("mute", Change::Muted, Some(0.28)),
+        ("key only", Change::Up, None),
+    ]
+    .into_iter()
+    .map(|(label, change, level)| {
+        let mut actor = Actor::settled(&pet.manner, 2.2, 0.8);
+        actor.input.volume = Some(Volume { change, level });
+        [0.08, 0.15, 0.22, 0.3, 0.34]
+            .into_iter()
+            .enumerate()
+            .map(|(i, dt)| {
+                actor.wait(dt);
+                tile(if i == 0 { label } else { "" }, actor.clone())
+            })
+            .collect()
+    })
+    .collect();
+    draw(renderer, pet, rows, &[5; 4])
+}
+
 /// Everything about `pet`, or only its action number `action`, closer up.
 pub fn preview(renderer: &mut Renderer, pet: &Pet, action: Option<usize>) -> Result<Preview, Error> {
     if let Some(action) = action {
@@ -314,10 +352,133 @@ pub fn preview(renderer: &mut Renderer, pet: &Pet, action: Option<usize>) -> Res
     draw(renderer, pet, std::iter::once(large).chain(small).collect(), &columns)
 }
 
+pub fn preview_clip(renderer: &mut Renderer, pet: &Pet, id: &str) -> Result<Preview, String> {
+    let lib = pet.manner.library.as_ref().ok_or("expected an extended atlas")?;
+    let clip = lib.animations.get(id).ok_or_else(|| format!("unknown animation {id}"))?;
+    let actor = Actor::settled(&pet.manner, 2.2, 0.5);
+    let mut rows = Vec::new();
+    for start in (0..clip.cells().len()).step_by(8) {
+        let mut row = Vec::new();
+        for i in start..(start + 8).min(clip.cells().len()) {
+            let mut a = actor.clone();
+            a.player.show_frame(lib, id, i);
+            row.push(tile("", a));
+        }
+        rows.push(row);
+    }
+    let columns = vec![8.min(clip.cells().len()) as u32; rows.len()];
+    draw(renderer, pet, rows, &columns).map_err(|e| e.to_string())
+}
+
 /// Close-up of `pet`'s nest, empty and with the pet curled asleep inside it.
 pub fn preview_nest(renderer: &mut Renderer, pet: &Pet) -> Result<Preview, Error> {
     let row = vec![nest_tile("nest", None), nest_tile("in nest", Some(Actor::in_nest(&pet.manner)))];
     draw(renderer, pet, vec![row], &[2])
+}
+
+/// Replay real input through the controller, including all eligibility checks.
+pub fn simulate(pet: &Pet, scenario: &str) -> Result<String, String> {
+    let mut a = Actor::new(&pet.manner);
+    let duration = match scenario {
+        "idle" => pet.manner.habits.lie_after + 2.,
+        "sleep-cycle" => pet.manner.habits.sleep_after + 5.,
+        "nest" => 6.,
+        "interactions" => 12.,
+        "rapid-click" | "drag" => 4.,
+        _ => return Err("choose idle, sleep-cycle, nest, rapid-click, drag or interactions".into()),
+    };
+    let mut last = String::new();
+    let mut lines = Vec::new();
+    for i in 0..(duration.min(180.) * 60.) as usize {
+        match scenario {
+            "interactions" => {
+                a.input.buttons = [(90..130).contains(&i), i == 12, i == 54];
+                a.input.scroll = match i {
+                    160..=164 => -6.,
+                    205..=209 => 6.,
+                    _ => 0.,
+                };
+                a.input.loading = (250..330).contains(&i);
+                a.input.volume = match i {
+                    350 => Some(Change::Up),
+                    385 => Some(Change::Down),
+                    420 => Some(Change::Muted),
+                    455 => Some(Change::Unmuted),
+                    _ => None,
+                }
+                .map(Volume::key);
+                a.input.pointer.x += match i {
+                    480..=495 => 10.,
+                    496..=511 => -10.,
+                    _ => 0.,
+                };
+                a.input.shake = match i {
+                    535 => Some(Shake::Gentle),
+                    635 => Some(Shake::Hard),
+                    _ => None,
+                };
+            }
+            "nest" if i == 30 => a.cat.go_to_nest(vec2(240., 100.)),
+            "nest" if i == 270 => a.cat.wake_from_nest(),
+            "rapid-click" => a.input.buttons[0] = matches!(i, 30 | 36 | 42),
+            "drag" => {
+                a.input.buttons[0] = (30..100).contains(&i);
+                if (31..100).contains(&i) {
+                    a.input.pointer.x += 3.;
+                }
+            }
+            _ => {}
+        }
+        a.cat.update(1. / 60., a.input);
+        a.player.step(&a.cat, 1. / 60.);
+        let c = &a.cat;
+        let state = if c.is_settled_in_nest() {
+            "in_nest"
+        } else if c.is_resting_in_nest() {
+            "going_home"
+        } else if c.sleep > 0.5 {
+            "sleep"
+        } else if c.lie > 0.5 {
+            "lie"
+        } else if c.sit > 0.5 {
+            "sit"
+        } else if c.is_dragging() {
+            "drag"
+        } else if c.speed > 14. {
+            "move"
+        } else if c.tap[0] > 0. {
+            "tap"
+        } else {
+            "stand"
+        };
+        let mut label = state.to_string();
+        if let Some(n) = c.action_index() {
+            label += &format!(" #{} {}", n + 1, pet.manner.actions[n].on.name());
+        }
+        for n in c.layer_indices() {
+            label += &format!(" +{} {}", n + 1, pet.manner.actions[n].on.name());
+        }
+        if let Some(id) = a.player.clip_name() {
+            label += &format!(" clip {id}");
+        }
+        if let Some(atlas) = pet.atlas() {
+            let (uv, _) = atlas.frame(&a.player);
+            label += &format!(" row {}", uv[1] / 208.);
+        }
+        for on in Trigger::ALL {
+            if c.fired(on) {
+                lines.push(format!("{:.2}s event {}", i as f32 / 60., on.name()));
+            }
+        }
+        if label != last {
+            lines.push(format!("{:.2}s {label}", i as f32 / 60.));
+            last = label;
+        }
+    }
+    if duration > 180. {
+        lines.push("trace limited to 180s".into());
+    }
+    Ok(lines.join("\n"))
 }
 
 #[cfg(test)]
@@ -331,13 +492,10 @@ mod tests {
         sheet.put(1, 0, 2, &half);
         sheet.put(3, 1, 2, &half);
         let red = |x: usize, y: usize| (sheet.pixels[(y * 4 + x) * 4], sheet.pixels[(y * 4 + x) * 4 + 1]);
-        assert_eq!([red(0, 0), red(1, 0), red(2, 1), red(3, 0), red(3, 1)], [
-            (100, 0),
-            (49, 64),
-            (49, 64),
-            (100, 0),
-            (49, 64)
-        ]);
+        assert_eq!(
+            [red(0, 0), red(1, 0), red(2, 1), red(3, 0), red(3, 1)],
+            [(100, 0), (49, 64), (49, 64), (100, 0), (49, 64)]
+        );
     }
 
     #[test]

@@ -1,7 +1,9 @@
 //! Pets drawn frame by frame: the sprite sheets Codex uses for its pets, and
 //! which of their frames shows what the cat is doing.
 
+mod clips;
 use crate::cat::{Cat, to_screen};
+pub use clips::Library;
 use glam::Vec2;
 use std::{f32::consts::TAU, io::Cursor};
 
@@ -51,16 +53,24 @@ pub struct Atlas {
     pub file: String,
     /// Whether it has the two rows that look around.
     looks: bool,
+    fallback: Option<(usize, Option<[f32; 2]>)>,
+    anchor: Option<[f32; 2]>,
     /// The top and the bottom of the idle pet in its cell, in pixels.
     top: f32,
     ground: f32,
     scale: f32,
 }
 
-fn decode(image: &[u8]) -> Result<([u32; 2], Vec<u8>), String> {
+fn decode(image: &[u8], lib: Option<&Library>) -> Result<([u32; 2], Vec<u8>), String> {
     let check = |width: u32, height: u32| {
         let rows = height / CELL[1];
-        if width != COLUMNS * CELL[0] || !height.is_multiple_of(CELL[1]) || !(rows == 9 || rows == 11) {
+        if width != COLUMNS * CELL[0]
+            || !height.is_multiple_of(CELL[1])
+            || !lib.map_or(rows == 9 || rows == 11, |l| (1..=32).contains(&rows) && rows >= u32::from(l.base_rows))
+        {
+            if lib.is_some() {
+                return Err("extended sheet needs 1536px width, 1..32 rows of 208px, including baseRows".into());
+            }
             return Err(format!("the image is {width}x{height}, but it has to be 1536x1872 or 1536x2288"));
         }
         Ok([width, height])
@@ -108,7 +118,10 @@ fn halve(pixels: &[u8], [width, height]: [u32; 2]) -> Vec<u8> {
 impl Atlas {
     /// `scale` is how large the pet is next to the usual size.
     pub fn decode(image: &[u8], file: &str, scale: f32) -> Result<Self, String> {
-        let (size, mut pixels) = decode(image)?;
+        Self::load(image, file, scale, None)
+    }
+    pub(crate) fn load(image: &[u8], file: &str, scale: f32, lib: Option<&Library>) -> Result<Self, String> {
+        let (size, mut pixels) = decode(image, lib)?;
         for pixel in pixels.as_chunks_mut::<4>().0 {
             let alpha = u32::from(pixel[3]);
             for channel in &mut pixel[..3] {
@@ -127,9 +140,24 @@ impl Atlas {
             let first = shown.next()?;
             Some((first, shown.next_back().unwrap_or(first) + 1))
         };
-        let looks = size[1] / CELL[1] == 11;
-        let used = ROWS.iter().enumerate().flat_map(|(row, (_, times))| (0..times.len()).map(move |c| (row, c)));
+        let base = lib.map_or(size[1] / CELL[1], |l| u32::from(l.base_rows));
+        let looks = base == 11;
+        let mut cells = std::collections::BTreeSet::new();
+        if let Some(lib) = lib {
+            for (id, clip) in &lib.animations {
+                if clip.cells().end > 8 * (size[1] / CELL[1]) as usize {
+                    return Err(format!("{id} outside sheet"));
+                }
+                cells.extend(clip.cells());
+            }
+        }
+        let used = ROWS
+            .iter()
+            .take(base as usize)
+            .enumerate()
+            .flat_map(|(row, (_, times))| (0..times.len()).map(move |c| (row, c)));
         let empty: Vec<String> = used
+            .chain(cells.into_iter().map(|i| (i / 8, i % 8)))
             .chain((0..if looks { LOOKS } else { 0 }).map(|i| (ROWS.len() + i / 8, i % 8)))
             .filter(|&(row, column)| lines(row, column).is_none())
             .map(|(row, column)| format!("row {row} column {column}"))
@@ -137,14 +165,25 @@ impl Atlas {
         if !empty.is_empty() {
             return Err(format!("these frames are empty: {}", empty.join(", ")));
         }
-        let idle = (0..ROWS[0].1.len()).filter_map(|column| lines(0, column));
+        let idle = lib.and_then(Library::idle_cells).unwrap_or(0..ROWS[0].1.len()).filter_map(|i| lines(i / 8, i % 8));
         let (top, ground) = idle.fold((CELL[1] as usize, 0), |(t, g), (top, ground)| (t.min(top), g.max(ground)));
 
         let mut levels = vec![pixels];
         for level in 0..LEVELS - 1 {
             levels.push(halve(&levels[level as usize], size.map(|s| s >> level)));
         }
-        Ok(Atlas { levels, size, file: file.into(), looks, top: top as f32, ground: ground as f32, scale })
+        let fallback = lib.filter(|l| l.base_rows == 0).and_then(Library::idle_frame);
+        Ok(Atlas {
+            fallback,
+            anchor: lib.and_then(|l| l.anchor),
+            levels,
+            size,
+            file: file.into(),
+            looks,
+            top: top as f32,
+            ground: ground as f32,
+            scale,
+        })
     }
 
     /// The units one pixel of a cell takes: the idle pet is as tall as the cat.
@@ -152,15 +191,23 @@ impl Atlas {
         82.0 * self.scale / (self.ground - self.top).max(40.0)
     }
 
+    /// A shared grip lives in the same coordinates as the global ground
+    /// anchor so a throw starts where the held prop was drawn.
+    pub(crate) fn point(&self, pt: [f32; 2]) -> Vec2 {
+        (Vec2::from(pt) - Vec2::from(self.anchor.unwrap_or([CELL[0] as f32 / 2., self.ground]))) * self.unit()
+    }
+
     /// Where on the sheet the frame is, and where it goes with its feet at the
     /// origin, both as left, top, right and bottom.
     pub fn frame(&self, player: &Player) -> ([f32; 4], [f32; 4]) {
-        let (row, column) = player.cell(self.looks);
+        let frame = player.clips.cell.or(self.fallback);
+        let (row, column) = frame.map_or_else(|| player.cell(self.looks), |(n, _)| (n / 8, n % 8));
         let [width, height] = CELL.map(|c| c as f32);
         let (left, top) = (column as f32 * width, row as f32 * height);
         let unit = self.unit();
-        let (half, up) = (width * unit / 2.0, -self.ground * unit);
-        ([left, top, left + width, top + height], [-half, up, half, up + height * unit])
+        let [x, y] = frame.and_then(|(_, pt)| pt).or(self.anchor).unwrap_or([width / 2., self.ground]);
+        let (half, up) = (x * unit, -y * unit);
+        ([left, top, left + width, top + height], [-half, up, (width - x) * unit, up + height * unit])
     }
 
     /// The middle of the head, near enough, for what floats around it.
@@ -172,6 +219,7 @@ impl Atlas {
 /// Plays the rows of a sheet as the cat goes about its day.
 #[derive(Clone, Debug, Default)]
 pub struct Player {
+    clips: clips::PlaybackState,
     row: Row,
     /// Milliseconds into the row.
     time: f32,
@@ -186,10 +234,19 @@ impl Player {
     }
 
     fn wanted(&self, cat: &Cat) -> Row {
-        let tapped = |i: usize| cat.since_hit[i] < 0.1;
+        let tapped = |i: usize| {
+            cat.since_hit[i] < 0.1
+                && cat.native(if cat.since_hit.iter().all(|t| *t < 0.1) {
+                    crate::pet::Trigger::MiddleClick
+                } else if i == 0 {
+                    crate::pet::Trigger::LeftClick
+                } else {
+                    crate::pet::Trigger::RightClick
+                })
+        };
         if cat.fall > 0.0 || cat.dizzy > 0.02 {
             Row::Fail
-        } else if cat.speed > 14.0 && cat.ball < 0.1 {
+        } else if cat.speed > 14.0 && !cat.is_repositioning() && cat.ball < 0.1 {
             if self.leftward { Row::RunLeft } else { Row::RunRight }
         } else if cat.purr > 0.1 || (tapped(0) && tapped(1)) {
             Row::Jump
@@ -210,7 +267,7 @@ impl Player {
 
     pub fn step(&mut self, cat: &Cat, dt: f32) {
         let way = cat.velocity().x;
-        if way.abs() > 12.0 {
+        if way.abs() > 12.0 && !cat.is_repositioning() {
             self.leftward = way < 0.0;
         }
         let wanted = self.wanted(cat);
@@ -219,7 +276,8 @@ impl Player {
         let larger = matches!(wanted, Row::RunRight | Row::RunLeft | Row::Fail | Row::Wave | Row::Jump);
         if wanted != self.row && (!gesture || larger) {
             // The two ways to run are in step with each other.
-            let turned = matches!(self.row, Row::RunRight | Row::RunLeft) && matches!(wanted, Row::RunRight | Row::RunLeft);
+            let turned =
+                matches!(self.row, Row::RunRight | Row::RunLeft) && matches!(wanted, Row::RunRight | Row::RunLeft);
             if !turned {
                 self.time = 0.0;
             }
@@ -231,6 +289,7 @@ impl Player {
             _ => 1.0,
         };
         self.time += dt * 1000.0 * rate;
+        self.play_clips(cat, dt);
         let to = to_screen(cat.target() - cat.at, 0.0) + Vec2::new(0.0, 48.0);
         let turn = to.x.atan2(-to.y).rem_euclid(TAU) / TAU;
         self.look = (turn * LOOKS as f32).round() as usize % LOOKS;
@@ -319,7 +378,7 @@ mod tests {
                 input.pointer.x += speed / 60.0;
                 cat.update(1.0 / 60.0, input);
                 player.step(&cat, 1.0 / 60.0);
-                (input.meow, input.shake) = (false, None);
+                (input.volume, input.shake) = (None, None);
                 if seen.last() != Some(&player.row) {
                     seen.push(player.row);
                 }
@@ -359,5 +418,38 @@ mod tests {
     fn frames_last_as_long_as_they_should() {
         let column = |milliseconds| Player::at(Row::Wave, milliseconds).cell(false);
         assert_eq!([0.0, 139.0, 141.0, 421.0, 699.0, 701.0].map(column).map(|c| c.1), [0, 0, 1, 3, 3, 0]);
+    }
+}
+
+#[cfg(test)]
+mod extended_tests {
+    use super::*;
+    use crate::{cat::Input, pet::Pet};
+    #[test]
+    fn independent_gestures_and_bounded_atlas() {
+        let folder = std::env::temp_dir().join(format!("mail-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let json = r#"{"displayName":"Mail","spritesheetPath":"mail.png","catCursor":{"version":2,"baseRows":9,"animations":{"bow":{"row":9,"frames":4,"durations":[90,120,320,160]},"letter":{"row":9,"column":4,"frames":4,"fps":8}},"events":{"left_click":"bow","right_click":"letter"}}}"#;
+        std::fs::write(folder.join("mail.png"), blocks(10, None)).unwrap();
+        let open = |text: &str| {
+            std::fs::write(folder.join("pet.json"), text).unwrap();
+            Pet::open(&folder)
+        };
+        assert!(open(&json.replace("letter", "other").replacen("other", "letter", 1)).is_err());
+        assert!(open(&json.replace("90,120", "90")).is_err());
+        assert!(open(&json.replace("row\":9", "row\":10")).is_err());
+        let p = open(json).unwrap();
+        for button in 0..2 {
+            let mut c = Cat::new(Vec2::ZERO);
+            c.set_manner(p.manner.clone());
+            let mut player = Player::default();
+            let mut input = Input::at(Vec2::new(30., 0.));
+            input.buttons[button] = true;
+            c.update(0.02, input);
+            player.step(&c, 0.02);
+            let (uv, _) = p.atlas().unwrap().frame(&player);
+            assert_eq!([uv[0], uv[1]], [button as f32 * 768., 1872.]);
+        }
+        std::fs::remove_dir_all(folder).unwrap();
     }
 }

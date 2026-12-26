@@ -5,40 +5,47 @@ description = "A white rabbit that hops, thumps and flips over for joy."
 voice = "SQUEAK!"
 
 [colors]
-fur = "#EFE3DA"
-line = "#A58F82"
-eye = "#7E2434"
-pupil = "#33101A"
-lid = "#6E5449"
+fur = "#F0EAF0"
+front_legs = "#F9F3F6"
+back_legs = "#F6F0F4"
+head = "#FFFBF8"
+ears = "#FFFBF8"
+line = "#9C808A"
+eye = "#623543"
+pupil = "#2E1928"
+lid = "#674250"
 mouth = "#A8475A"
-ear_inner = "#F3B9BE"
+ear_inner = "#F792A6"
+paws = "#FFFCF9"
 tail = "#FFFFFF"
 
 [shape]
-head_width = 0.94
-head_height = 1.0
-hips = 1.16
+head_width = 1.08
+head_height = 1.1
+hips = 1.08
 belly = 1.05
-chest = 0.92
-leg_length = 0.82
-leg_width = 1.05
+chest = 0.93
+leg_length = 0.8
+leg_width = 0.92
 
 [ears]
 shape = "long"
-length = 1.0
-width = 1.0
+length = 1.04
+width = 1.4
 
 [tail]
-length = 0.12
-radius = [5.5, 6.5, 6.0]
+length = 0.29
+radius = [3, 5, 8.6]
 
 [eyes]
-size = 0.95
-spread = 1.2
+size = 1.0
+spread = 0.99
+up = 3
 
 [mouth]
-size = 0.7
-up = 1
+size = 0.75
+forward = 3.6
+up = -0.5
 
 [habits]
 gait = "hop"
@@ -52,7 +59,27 @@ accent = "#F291A3"
 badge = "flower"
 
 [poses.stand]
-tail_lift = -10
+head_pitch = -6
+head_y = -2
+head_z = -2
+hips_z = 4
+hips_y = -2
+chest_z = -1
+ear_out_left = 12
+ear_out_right = 5
+ear_back_left = -8
+ear_back_right = 14
+tail_lift = -14
+tail_curl_up = -31
+
+[poses.sit]
+head_pitch = -5
+ear_out_left = 14
+ear_out_right = 6
+ear_back_right = 12
+tail_lift = 56
+tail_side = -66
+tail_curl_side = -129
 
 [poses.lie]
 ear_back = 45
@@ -60,45 +87,84 @@ ear_back = 45
 [poses.sleep]
 ear_back = 60
 
-# The nose.
-[[marks]]
+# Paired soft cheeks under a tiny rose nose.
+[[parts]]
 on = "head"
-shape = "oval"
-at = [0, -10]
-size = [1.7, 1.2]
-color = "#E58A97"
-
-# Rosy cheeks.
-[[marks]]
-on = "head"
-shape = "oval"
-at = [44, -18]
-size = [3.4, 2.2]
-color = "#F6A9B1"
-opacity = 0.6
+from = [2.7, -5.8, 15]
+radius = 4.7
+color = "#FFFFFF"
 mirror = true
 
-# Drums on the pointer with both paws.
+[[parts]]
+on = "head"
+from = [-0.75, -2.8, 18.3]
+to = [0.75, -2.8, 18.3]
+radius = 1.5
+color = "#E97689"
+
+[[parts]]
+on = "head"
+from = [0, -3.8, 18.6]
+to = [0, -5.6, 19]
+radius = 0.55
+color = "#754250"
+
+[[parts]]
+on = "head"
+from = [0, -5.6, 19]
+to = [2.6, -6.9, 19.5]
+radius = 0.55
+color = "#754250"
+mirror = true
+
+[[parts]]
+on = "head"
+from = [2.6, -6.9, 19.5]
+to = [4.3, -6, 19.4]
+radius = 0.55
+color = "#754250"
+mirror = true
+
+[[marks]]
+on = "head"
+shape = "oval"
+at = [41, -13]
+size = [4.6, 2.7]
+color = "#FF99A8"
+opacity = 0.76
+mirror = true
+
+# White bib.
+[[parts]]
+on = "chest"
+from = [0, -5, 8]
+to = [0, -12, -1]
+radius = 11
+radius_to = 9
+color = "#FFFBF8"
+
+# Tap once with both paws together.
 [[actions]]
 on = "left_click"
-seconds = 0.9
+seconds = 0.5
 effect = "burst"
 
 [actions.tracks]
-reach_left = [[0, 0], [0.2, 1, "hit"], [0.4, 0.4], [0.6, 1, "hit"], [1, 0]]
-reach_right = [[0, 0], [0.25, 0.4], [0.4, 1, "hit"], [0.6, 0.4], [0.8, 0.9], [1, 0]]
-ear_back = [[0, 0], [0.2, -15], [0.4, 10], [0.6, -15], [1, 0]]
+reach_left = [[0, 0], [0.32, 1, "hit"], [0.52, 0.84], [1, 0]]
+reach_right = [[0, 0], [0.32, 1], [0.52, 0.84], [1, 0]]
+head_pitch = [[0, 0], [0.35, 12], [1, 0]]
+ear_back = [[0, 0], [0.3, -12], [0.64, 12], [1, 0]]
 
-# Thumps with a hind leg.
+# A single thump with a hind leg.
 [[actions]]
 on = "right_click"
-seconds = 0.9
+seconds = 0.5
 
 [actions.tracks]
-back_right_y = [[0, 0], [0.2, 11], [0.3, 0, "hit"], [0.5, 11], [0.6, 0, "hit"], [1, 0]]
-hips_y = [[0, 0], [0.2, 4], [0.3, -1], [0.5, 4], [0.6, -1], [1, 0]]
-squash = [[0, 0], [0.2, 0.04], [0.3, -0.08], [0.5, 0.04], [0.6, -0.08], [1, 0]]
-ear_out = [[0, 0], [0.3, 22], [0.45, 0], [0.6, 22], [1, 0]]
+back_right_y = [[0, 0], [0.24, 12], [0.41, 0, "hit"], [1, 0]]
+hips_y = [[0, 0], [0.24, 5], [0.41, -2], [1, 0]]
+squash = [[0, 0], [0.24, 0.05], [0.41, -0.09], [1, 0]]
+ear_out = [[0, 0], [0.5, 21], [1, 0]]
 
 # A backflip for joy.
 [[actions]]
@@ -116,7 +182,7 @@ ear_back = [[0, 0], [0.3, 45], [0.6, 30], [0.85, -20], [1, 0]]
 [[actions]]
 on = "sitting"
 seconds = 3.2
-every = [6, 16]
+every = [1.8, 3.2]
 
 [actions.tracks]
 front_left_y = [[0, 0], [0.12, 34], [0.25, 26], [0.38, 36], [0.5, 26], [0.62, 36], [0.75, 26], [0.88, 34], [1, 0]]
@@ -131,7 +197,7 @@ ear_back = [[0, 0], [0.12, 25], [0.5, 40], [0.88, 25], [1, 0]]
 [[actions]]
 on = "standing"
 seconds = 1.2
-every = [2, 5]
+every = [2, 4]
 
 [actions.tracks]
 ear_back_left = [[0, 0], [0.3, 35], [0.6, 0], [1, 0]]

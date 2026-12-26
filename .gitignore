@@ -1,4 +1,9 @@
 /target
 /dist
+/wasm/target
+/web/node_modules
+/web/dist
+/web/.vercel
+*.tsbuildinfo
 .DS_Store
 

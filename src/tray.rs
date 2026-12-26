@@ -22,6 +22,9 @@ pub enum Command {
     Show(bool),
     Replace(bool),
     Nest(bool),
+    Sound(bool),
+    Yarn(bool),
+    Swipe(bool),
     Size(u32),
     Pet(String),
     /// Shows where pets go.
@@ -71,6 +74,9 @@ pub struct Tray {
     show: CheckMenuItem,
     replace: CheckMenuItem,
     nest: CheckMenuItem,
+    sound: CheckMenuItem,
+    yarn: CheckMenuItem,
+    swipe: CheckMenuItem,
     sizes: Choice<u32>,
     pets: Choice<String>,
     pets_menu: Submenu,
@@ -91,7 +97,10 @@ impl Tray {
         let shortcut = if cfg!(target_os = "macos") { "⌃⌥C" } else { "Ctrl+Alt+C" };
         let show = CheckMenuItem::new(format!("显示小猫（{shortcut}）"), true, true, None);
         let replace = CheckMenuItem::new("用小圆点代替箭头", true, settings.replace, None);
-        let nest = CheckMenuItem::new("回窝休息（左右快滑）", true, false, None);
+        let yarn = CheckMenuItem::new("拖动时玩毛线球", true, settings.yarn, None);
+        let sound = CheckMenuItem::new("动作音效", true, settings.sound, None);
+        let swipe = CheckMenuItem::new("左右快滑回窝", true, settings.swipe_to_nest, None);
+        let nest = CheckMenuItem::new("回窝休息", true, false, None);
         let sizes = Choice::new(SIZES.map(|size| (size, format!("{size}%"))), settings.size);
         let pets = pet_items(pets, &settings.pet);
         let pets_menu = pets.menu("宠物")?;
@@ -104,6 +113,9 @@ impl Tray {
             &show,
             &replace,
             &nest,
+            &swipe,
+            &yarn,
+            &sound,
             &PredefinedMenuItem::separator(),
             &pets_menu,
             &sizes.menu("大小")?,
@@ -112,7 +124,7 @@ impl Tray {
         ])?;
         let icon = TrayIconBuilder::new()
             .with_menu(Box::new(menu))
-            .with_tooltip("Cat Cursor")
+            .with_tooltip("PawCursor")
             .with_icon(portrait(renderer, pet)?)
             .build()?;
         // Another app may have the shortcut; the menu still works then.
@@ -125,6 +137,9 @@ impl Tray {
             show,
             replace,
             nest,
+            sound,
+            yarn,
+            swipe,
             sizes,
             pets,
             pets_menu,
@@ -151,6 +166,12 @@ impl Tray {
                 return Some(Command::Show(self.show.is_checked()));
             } else if event.id == self.replace.id() {
                 return Some(Command::Replace(self.replace.is_checked()));
+            } else if event.id == self.yarn.id() {
+                return Some(Command::Yarn(self.yarn.is_checked()));
+            } else if event.id == self.sound.id() {
+                return Some(Command::Sound(self.sound.is_checked()));
+            } else if event.id == self.swipe.id() {
+                return Some(Command::Swipe(self.swipe.is_checked()));
             } else if event.id == self.nest.id() {
                 return Some(Command::Nest(self.nest.is_checked()));
             } else if event.id == self.quit.id() {

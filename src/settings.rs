@@ -16,11 +16,14 @@ pub struct Settings {
     pub pet: String,
     /// Whether the cat takes the arrow's place or runs after it.
     pub replace: bool,
+    pub sound: bool,
+    pub yarn: bool,
+    pub swipe_to_nest: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { size: 100, pet: PET.into(), replace: true }
+        Settings { size: 100, pet: PET.into(), replace: true, sound: false, yarn: false, swipe_to_nest: false }
     }
 }
 
@@ -62,6 +65,9 @@ impl Settings {
             match (key.trim(), value.trim()) {
                 ("size", value) => settings.size = size_from(value).unwrap_or(settings.size),
                 ("cat", value) if !value.is_empty() => settings.pet = value.into(),
+                ("yarn", value) => settings.yarn = value.parse().unwrap_or(settings.yarn),
+                ("sound", value) => settings.sound = value.parse().unwrap_or(settings.sound),
+                ("swipe_to_nest", value) => settings.swipe_to_nest = value.parse().unwrap_or(settings.swipe_to_nest),
                 ("replace", value) => settings.replace = value.parse().unwrap_or(settings.replace),
                 _ => {}
             }
@@ -70,7 +76,10 @@ impl Settings {
     }
 
     fn text(&self) -> String {
-        format!("size={}\ncat={}\nreplace={}\n", self.size, self.pet, self.replace)
+        format!(
+            "size={}\ncat={}\nreplace={}\nsound={}\nswipe_to_nest={}\nyarn={}\n",
+            self.size, self.pet, self.replace, self.sound, self.swipe_to_nest, self.yarn
+        )
     }
 }
 
@@ -80,7 +89,8 @@ mod tests {
 
     #[test]
     fn reads_what_it_wrote() {
-        let settings = Settings { size: 160, pet: "小 虎".into(), replace: false };
+        let settings =
+            Settings { size: 160, pet: "小 虎".into(), replace: false, sound: true, yarn: true, swipe_to_nest: true };
         assert_eq!(Settings::parse(&settings.text()), settings);
     }
 

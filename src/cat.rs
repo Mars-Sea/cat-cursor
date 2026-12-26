@@ -3,14 +3,23 @@
 //! micro-steps when turning, leaning into dashes with inertia, resting, and
 //! reacting to clicks, scrolling, shaking, and volume changes.
 //!
-//! Everything here is in cat units (one point at 100 % scale). The ground is a
+//! Everything here is in cat units (0.9 points at 100 % scale). The ground is a
 //! plane seen from 22 degrees above (`GROUND_Y = sin 22°`, `HEIGHT_Y = cos 22°`),
 //! so `to_ground` and `to_screen` convert between screen pixels and ground space.
+
+mod events;
+mod motion;
+mod yarn;
+pub use yarn::Yarn;
 
 use crate::pet::{Action, Channel, Effect, Gait, Manner, PoseName, Trigger};
 use crate::pose::{self, Body, Pose, deg};
 use crate::signals::Shake;
+#[cfg(test)]
+use crate::volume::Change;
+use crate::volume::Volume;
 use glam::{Vec2, Vec3, vec2, vec3};
+use std::collections::VecDeque;
 use std::{
     f32::consts::{FRAC_PI_2, PI, TAU},
     f64,
@@ -46,7 +55,7 @@ pub struct Input {
     /// Something the user waits for is going on.
     pub loading: bool,
     /// The volume changed.
-    pub meow: bool,
+    pub volume: Option<Volume>,
     pub shake: Option<Shake>,
 }
 
@@ -73,7 +82,6 @@ enum Act {
     Fall,
     /// Full-body forepaw slap on the pointer dot (`mask`: bit 0 = L, bit 1 = R).
     Paw(u8),
-    Meow,
     Stretch,
     /// One of the pet's own actions.
     Custom(usize),
@@ -86,7 +94,6 @@ impl Act {
             Act::Fall => 2.7,
             Act::Paw(mask) if (mask & 0b11) == 0b11 => 0.52,
             Act::Paw(_) => 0.42,
-            Act::Meow => 1.1,
             Act::Stretch => 2.8,
             Act::Custom(i) => manner.actions[i].seconds,
         }
@@ -144,6 +151,8 @@ pub struct Cat {
     pub loading: f32,
     /// Stretching forepaws toward the pointer while dragging.
     pub stretch: f32,
+    pub yarn_enabled: bool,
+    pub yarn: Option<Yarn>,
     /// Normalized reach (`0..1`) of left and right forepaws during a slap.
     pub tap: [f32; 2],
     pub since_hit: [f32; 2],
@@ -184,7 +193,12 @@ pub struct Cat {
     lands: f32,
     body: Body,
     act: Option<(Act, f32)>,
+    clicks: VecDeque<(u8, Trigger, f64)>,
     paw_speed: f32,
+    pub volume: Option<Volume>,
+    volume_age: f32,
+    wake: f32,
+    release: f32,
     pointer: Vec2,
     pointer_vel: Vec2,
     held: [bool; 3],
@@ -193,9 +207,10 @@ pub struct Cat {
     scrolled: f32,
     still: f32,
     rest_at: Vec2,
-    /// Side of the pointer the cat prefers to stand on (always in `[0, PI]` so it stays above the dot).
+    /// Last reliable direction of pointer travel in the ground plane.
     way: f32,
-    way_goal: f32,
+    turn_side: f32,
+    dash: f32,
     trail: Vec2,
     pace: f32,
     /// Gait state with hysteresis (`running` switches smoothly without jitter).
@@ -221,6 +236,7 @@ pub struct Cat {
     next_trick: Option<(Trigger, usize, f64)>,
     twitch: [f32; 2],
     dice: u32,
+    events: events::Events,
     nest: NestMode,
     manner: Arc<Manner>,
 }
@@ -266,6 +282,8 @@ impl Cat {
             sleep: 0.0,
             loading: 0.0,
             stretch: 0.0,
+            yarn_enabled: false,
+            yarn: None,
             tap: [0.0; 2],
             since_hit: [9.0; 2],
             impact: 0.0,
@@ -291,7 +309,12 @@ impl Cat {
             lands: 0.0,
             body: Body::new(stand),
             act: None,
+            clicks: VecDeque::new(),
             paw_speed: 1.0,
+            volume: None,
+            volume_age: 0.0,
+            wake: 0.0,
+            release: 0.0,
             pointer,
             pointer_vel: Vec2::ZERO,
             held: [false; 3],
@@ -301,7 +324,8 @@ impl Cat {
             still: 0.0,
             rest_at: pointer,
             way: 0.0,
-            way_goal: 0.0,
+            turn_side: 0.0,
+            dash: 0.0,
             trail: Vec2::ZERO,
             pace: 0.0,
             running: false,
@@ -321,6 +345,7 @@ impl Cat {
             next_trick: None,
             twitch: [0.0; 2],
             dice: 0x9e37_79b9,
+            events: Default::default(),
             nest: NestMode::Active,
             manner: Arc::default(),
         };
@@ -331,7 +356,17 @@ impl Cat {
     /// Makes it carry itself as another pet does.
     pub fn set_manner(&mut self, manner: Arc<Manner>) {
         self.end_act();
+        self.meow = None;
+        self.volume = None;
+        self.clicks.clear();
+        self.yarn = None;
         self.next_trick = None;
+        (self.flip, self.barrel, self.hearts, self.stars) = (0., 0., 0., 0.);
+        (self.impact, self.purr, self.fall, self.dizzy) = (0., 0., 0., 0.);
+        (self.ball, self.rolled, self.roll_vel, self.scrolled) = (0., 0., 0., 9.);
+        self.tap = [0.; 2];
+        self.since_hit = [9.; 2];
+        self.reset_events();
         self.manner = manner;
     }
 
@@ -355,10 +390,26 @@ impl Cat {
         self.still < 1.2
     }
 
+    pub fn is_repositioning(&self) -> bool {
+        self.still > 0.45 && self.dash == 0.0 && self.nest == NestMode::Active
+    }
+
+    pub fn volume_opacity(&self) -> f32 {
+        1.0 - smooth(0.95, 1.2, self.volume_age)
+    }
+
     /// What it says, and how far the bubble has opened.
     pub fn says(&self) -> Option<(&str, f32)> {
+        if let Some((a, u)) = self.layers().filter(|(a, _)| !a.say.is_empty()).last() {
+            return Some((&a.say, smooth(0., 0.1, u) * (1. - smooth(0.8, 1., u))));
+        }
         if let Some(t) = self.meow {
-            return Some((&self.manner.voice, smooth(0.0, 0.1, t) * (1.0 - smooth(0.85, 1.1, t))));
+            let voice = if self.volume.is_some_and(|v| !v.loud()) {
+                self.manner.voice.trim_end_matches('!')
+            } else {
+                &self.manner.voice
+            };
+            return Some((voice, smooth(0.0, 0.1, t) * (1.0 - smooth(0.85, 1.1, t))));
         }
         let (Act::Custom(i), t) = self.act? else { return None };
         let action = &self.manner.actions[i];
@@ -381,6 +432,7 @@ impl Cat {
 
     /// Does one of the pet's own actions, whatever it is for.
     pub fn perform(&mut self, action: usize) {
+        self.emit_feedback(self.manner.actions[action].on);
         self.begin(Act::Custom(action));
     }
 
@@ -394,17 +446,26 @@ impl Cat {
     }
 
     pub fn facing(&self) -> f32 {
-        self.heading + self.spin + self.pose.root_yaw
+        self.heading + self.spin + self.pose.root_yaw + self.extra(Channel::Turn).to_radians()
     }
 
     /// Sends the cat running to its cozy cat bed at `screen_pos` (in cat units).
     pub fn go_to_nest(&mut self, screen_pos: Vec2) {
         let ground = to_ground(screen_pos);
+        self.reset_events();
         self.nest = NestMode::GoingToNest(ground);
+        self.emit(Trigger::NestStart);
+        self.events.pending = self.events.fired;
         self.end_act();
+        self.meow = None;
+        self.volume = None;
+        self.clicks.clear();
         (self.flip, self.barrel, self.hearts, self.stars) = (0.0, 0.0, 0.0, 0.0);
         self.dragging = false;
         self.stretch = 0.0;
+        self.yarn = None;
+        self.release = 0.0;
+        self.wake = 0.0;
         self.ball = 0.0;
         self.rolled = 0.0;
         self.roll_vel = 0.0;
@@ -412,7 +473,12 @@ impl Cat {
         self.dizzy = 0.0;
         self.purr = 0.0;
         self.still = 0.0;
-        self.body.kick(|p| p.squash += 0.08);
+        self.dash = 0.0;
+        self.pointer_vel = Vec2::ZERO;
+        self.trail = Vec2::ZERO;
+        if self.native(Trigger::NestStart) {
+            self.body.kick(|p| p.squash += 0.08);
+        }
     }
 
     /// Updates the cat bed's screen position (e.g. after size change or display move) without interrupting rest.
@@ -430,9 +496,17 @@ impl Cat {
             return;
         }
         self.nest = NestMode::Active;
+        self.reset_events();
+        self.emit(Trigger::NestLeave);
+        self.events.pending = self.events.fired;
         self.still = 0.0;
         self.rest_at = self.pointer;
+        self.wake = f32::from(self.native(Trigger::NestLeave));
+        self.start_dash();
         self.run_hold = 0.0;
+        if !self.native(Trigger::NestLeave) {
+            return;
+        }
         self.body.kick(|p| {
             p.squash += 0.14;
             p.chest.y += 18.0;
@@ -477,14 +551,25 @@ impl Cat {
         match self.nest {
             NestMode::GoingToNest(_) => return Activity::Moving,
             NestMode::InNest(_) => {
-                return if self.sleep > 0.96 && self.speed < 1.0 { Activity::Asleep } else { Activity::Settling };
+                return if self.sleep > 0.96
+                    && self.speed < 1.0
+                    && self.volume.is_none()
+                    && self.events.layers.is_empty()
+                {
+                    Activity::Asleep
+                } else {
+                    Activity::Settling
+                };
             }
             NestMode::Active => {}
         }
         let blending = |v: f32| v > 0.01 && v < 0.99;
         let shown = |v: f32| v > 0.01;
-        let busy = self.act.is_some()
+        let busy = !self.events.layers.is_empty()
+            || self.act.is_some()
             || self.meow.is_some()
+            || self.volume.is_some()
+            || self.yarn.is_some()
             || self.held.contains(&true)
             || self.since_hit.iter().any(|&s| s < 0.5)
             || self.micro_paws.iter().any(|m| m.stepping)
@@ -513,7 +598,6 @@ impl Cat {
     /// Stops what it does, keeping the way it has turned to by now.
     fn end_act(&mut self) {
         self.act = None;
-        self.meow = None;
         self.paw_speed = 1.0;
         self.heading = wrap(self.heading + self.spin);
         self.spin = 0.0;
@@ -521,10 +605,33 @@ impl Cat {
 
     fn begin(&mut self, act: Act) {
         self.end_act();
+        if let Act::Custom(i) = act {
+            self.record_action(i);
+            let on = self.manner.actions[i].on;
+            if on.rests() {
+                self.emit_feedback(on);
+            }
+        }
         self.act = Some((act, 0.0));
     }
 
     /// The pet's own action in the works.
+    pub fn feedback(&self) -> &crate::pet::Feedback {
+        &self.manner.feedback
+    }
+    pub(crate) fn library(&self) -> Option<&crate::sprite::Library> {
+        self.manner.library.as_deref()
+    }
+    pub(crate) fn is_dragging(&self) -> bool {
+        self.dragging
+    }
+    pub(crate) fn is_loading(&self) -> bool {
+        self.events.loading
+    }
+    pub fn action_index(&self) -> Option<usize> {
+        if let Some((Act::Custom(i), _)) = self.act { Some(i) } else { None }
+    }
+
     fn custom(&self) -> Option<&Action> {
         match self.act {
             Some((Act::Custom(i), _)) => Some(&self.manner.actions[i]),
@@ -532,16 +639,9 @@ impl Cat {
         }
     }
 
-    /// One of the pet's own actions for `trigger`, if it has any.
-    fn pick(&mut self, trigger: Trigger) -> Option<usize> {
-        let fits = |a: &&Action| a.on == trigger;
-        let count = self.manner.actions.iter().filter(fits).count();
-        let nth = if count > 1 { (self.roll_dice() * count as f32) as usize } else { 0 };
-        self.manner.actions.iter().enumerate().filter(|(_, a)| a.on == trigger).nth(nth).map(|(i, _)| i)
-    }
-
     pub fn update(&mut self, dt: f32, input: Input) {
         // Clamp huge gaps (machine sleep) so the physics stay calm.
+        self.events.fired = std::mem::take(&mut self.events.pending);
         let total = dt.clamp(0.0, 0.25);
         let mut left = total;
         let mut input = input;
@@ -551,7 +651,7 @@ impl Cat {
             input.scroll = if total > 0.0 { total_scroll * (step / total) } else { 0.0 };
             self.step(step, input);
             left -= step;
-            (input.meow, input.shake) = (false, None);
+            (input.volume, input.shake) = (None, None);
         }
     }
 
@@ -579,13 +679,21 @@ impl Cat {
     }
 
     fn step(&mut self, dt: f32, input: Input) {
+        self.tick_layers(dt);
         self.clock += f64::from(dt);
-        self.breath = (self.breath + dt * mix(1.7, 2.3, self.sleep)).rem_euclid(TAU);
+        self.breath = (self.breath + dt * mix(1.7, 2.3, self.sleep) * self.manner.idle.breath_rate).rem_euclid(TAU);
         let pointer = to_ground(input.pointer);
         let gone = pointer - self.pointer;
         self.pointer = pointer;
-        self.pointer_vel = self.pointer_vel.lerp(gone / dt.max(1e-4), 1.0 - (-18.0 * dt).exp());
 
+        self.volume_age += dt;
+        if self.volume_age > 1.2 {
+            self.volume = None;
+        }
+        if let Some(event) = input.volume {
+            self.volume = Some(event);
+            self.volume_age = 0.0;
+        }
         if self.nest != NestMode::Active {
             self.step_nest(dt);
             return;
@@ -594,13 +702,17 @@ impl Cat {
         self.track(gone, dt);
 
         let scrolled_now = input.scroll.abs() > 1e-3;
-        let moved = gone.length() > 0.2;
-        let stirred = moved || input.buttons.contains(&true) || scrolled_now || input.meow;
-        if scrolled_now {
+        let moved = to_screen(gone, 0.0).length() > 0.2;
+        let active = input.buttons.contains(&true) || scrolled_now || input.volume.is_some();
+        let was_asleep = self.lie > 0.5 && self.resting();
+        if active && !moved && !scrolled_now {
+            // A stationary click should not undo a completed turn to the viewer.
+            self.still = self.still.min(1.3).min(self.manner.habits.sit_after - 0.1);
+        } else if active {
             self.still = 0.0;
-        } else if self.resting() && self.rest_at.distance(pointer) < LEASH && input.shake.is_none() {
+        } else if self.resting() && to_screen(self.rest_at - pointer, 0.0).length() < LEASH && input.shake.is_none() {
             // Watches small moves curiously without getting up; clicks wake it.
-            self.still = if stirred { self.still.min(self.manner.habits.sit_after + 0.01) } else { self.still + dt };
+            self.still = if moved { self.still.min(self.manner.habits.sit_after + 0.01) } else { self.still + dt };
         } else if moved || self.resting() || input.shake.is_some() {
             self.still = 0.0;
         } else {
@@ -610,20 +722,29 @@ impl Cat {
             self.rest_at = pointer;
         }
 
+        self.wake = (self.wake - dt * if self.pace > 220.0 { 3.8 } else { 1.8 }).max(0.0);
+        if was_asleep && !self.resting() && self.native(Trigger::Wake) {
+            self.wake = 1.0;
+        }
+        if matches!(self.act, Some((Act::Stretch, _))) && (active || self.pace > 20.0) {
+            self.end_act();
+        }
         self.react(dt, input);
+        let before = self.screen();
         self.follow(dt);
 
         let rest = |after: f32| if self.still > after { 1.0 } else { 0.0 };
         let habits = &self.manner.habits;
         let (mut sit, lie, sleep) = (rest(habits.sit_after), rest(habits.lie_after), rest(habits.sleep_after));
-        if input.loading && self.still > 0.3 && self.speed < 2.0 {
+        if input.loading && self.native(Trigger::Loading) && self.still > 0.3 && self.speed < 2.0 {
             sit = 1.0;
         }
         let up = if sit == 0.0 { 7.0 } else { 5.0 };
         self.sit = ease(self.sit, sit, up, dt);
         self.lie = ease(self.lie, lie, if lie == 0.0 { up } else { 3.0 }, dt);
         self.sleep = ease(self.sleep, sleep, if sleep == 0.0 { 10.0 } else { 1.1 }, dt);
-        self.loading = ease(self.loading, f32::from(input.loading), 10.0, dt);
+        self.loading = ease(self.loading, f32::from(input.loading && self.native(Trigger::Loading)), 10.0, dt);
+        self.transitions(gone, dt);
 
         self.blink = self.blinking();
         self.twitch = self.twitching(dt);
@@ -644,12 +765,14 @@ impl Cat {
         } else {
             1.15
         };
-        self.body.toward(&goal, haste, dt);
+        self.body.toward(&goal, haste * self.manner.motion.reaction_speed, dt);
         self.pose = self.body.pose;
+        self.play_yarn(dt, self.screen() - before);
     }
 
     /// Runs briskly to the corner cat bed, then curls up and sleeps peacefully inside it.
     fn step_nest(&mut self, dt: f32) {
+        let arrived = self.is_settled_in_nest();
         let before = self.at;
         self.held = [false; 3];
         self.tap = [0.0; 2];
@@ -714,7 +837,9 @@ impl Cat {
                     self.still = self.manner.habits.sleep_after + 1.0;
                     self.running = false;
                     self.run_hold = 0.0;
-                    self.body.kick(|p| p.squash -= 0.05);
+                    if self.native(Trigger::NestArrive) {
+                        self.body.kick(|p| p.squash -= 0.05);
+                    }
                 }
             }
             NestMode::InNest(nest_at) => {
@@ -745,6 +870,7 @@ impl Cat {
             NestMode::Active => return,
         }
 
+        self.nest_edges(!arrived && self.is_settled_in_nest());
         self.blink = self.blinking();
         self.twitch = self.twitching(dt);
         self.gaze_yaw = ease(self.gaze_yaw, 0.0, 12.0, dt);
@@ -754,7 +880,7 @@ impl Cat {
 
         let goal = self.wanted();
         let haste = if matches!(self.nest, NestMode::GoingToNest(_)) { 2.0 } else { 0.85 };
-        self.body.toward(&goal, haste, dt);
+        self.body.toward(&goal, haste * self.manner.motion.reaction_speed, dt);
         self.pose = self.body.pose;
     }
 
@@ -763,34 +889,35 @@ impl Cat {
         let to_dot = self.pointer - self.at;
         let dist = to_dot.length();
         let awake = 1.0 - self.sleep;
-        let chasing = (smooth(40.0, 120.0, self.speed) + self.fall).min(1.0);
+        let lead = (self.pointer_vel * 0.115).clamp_length_max(85.0);
         let settled = 1.0 - smooth(12.0, 38.0, self.speed);
 
-        let dot_angle = if dist > 1.0 { to_dot.to_angle() } else { self.heading };
-        // When settled near the dot, look attentively at the dot while keeping face readable to viewer.
-        let rel_to_dot = wrap(dot_angle - (self.heading + self.spin));
-        // Convert world angle delta (CW in screen-Y-down) into cat-local head_yaw (+yaw turns left).
-        let dot_yaw = (-rel_to_dot).clamp(-0.85, 0.85) * 0.82;
-        let viewer_yaw = (-wrap(FRAC_PI_2 - (self.heading + self.spin))).clamp(-0.70, 0.70) * 0.55;
-        let want_yaw = if dist > REACH * 0.45 && (!self.resting() || self.sit > 0.5) {
-            mix(viewer_yaw, dot_yaw, if settled > 0.5 { 0.72 } else { 0.90 })
-        } else {
-            viewer_yaw
-        };
-        let target_yaw = want_yaw * awake * (1.0 - chasing * 0.65);
-        self.gaze_yaw = ease(self.gaze_yaw, target_yaw, 18.0, dt);
+        let aim = to_dot + lead;
+        let delta = wrap(aim.to_angle() - self.heading - self.spin);
+        // Looking straight back is ambiguous. Let the eyes lead along the committed arc.
+        let bearing = if delta.abs() > 2.55 && self.turn_side != 0.0 { self.turn_side * delta.abs() } else { delta };
+        let lead_turn = smooth(1.0, 3.0, self.yaw_rate.abs())
+            * (1.0 - smooth(100.0, 180.0, self.pace))
+            * (1.0 - smooth(0.02, 0.14, self.still));
+        let anticipation = -self.yaw_rate.signum() * wrap(self.way - self.heading).abs().min(0.85);
+        let dot_yaw = mix(-bearing.clamp(-0.85, 0.85), anticipation, lead_turn);
+        let attention = smooth(4.0, 16.0, aim.length()) * (1.0 - self.lie) * (1.0 - self.fall);
+        let viewer = wrap(self.heading - FRAC_PI_2).clamp(-0.65, 0.65);
+        let target_yaw =
+            mix(dot_yaw * 0.83 * attention, viewer * 0.62, smooth(0.46, 1.2, self.still).max(self.sit)) * awake;
+        self.gaze_yaw = ease(self.gaze_yaw, target_yaw, 24.0, dt);
 
         // Pupils dart slightly ahead of head turn to stare straight at the black dot!
-        let look_x = (dot_yaw * 1.4).clamp(-1.0, 1.0) * awake;
+        let look_x = (dot_yaw * 1.4).clamp(-1.0, 1.0) * awake * attention;
         let look_y = -((REACH - dist) / REACH).clamp(0.0, 0.55) * awake - 0.14 * settled * awake;
         let target_look = vec2(look_x, look_y.clamp(-0.7, 0.4));
-        self.gaze_look = self.gaze_look.lerp(target_look, 1.0 - (-20.0 * dt).exp());
+        self.gaze_look = self.gaze_look.lerp(target_look, 1.0 - (-40.0 * dt).exp());
     }
 
     /// Keeps paws anchored to the desk while turning in place or settling, lifting
     /// one paw at a time in a snappy arc whenever stretched too far.
     fn update_micro_paws(&mut self, dt: f32) {
-        let active_gait = self.speed > 10.0
+        let active_gait = (self.speed > 10.0 && !self.is_repositioning())
             || self.ball > 0.05
             || self.fall > 0.05
             || self.sit > 0.15
@@ -848,7 +975,6 @@ impl Cat {
         pose = pose.lerp(&own(PoseName::Sit, pose::sit(side)), self.sit);
         pose = pose.lerp(&own(PoseName::Lie, pose::loaf(side)), self.lie);
         pose = pose.lerp(&own(PoseName::Sleep, pose::sleep(side)), self.sleep);
-        pose = pose.lerp(&own(PoseName::Fallen, pose::fallen(|rate| self.phase(rate))), self.fall);
 
         // Walk & rotary gallop with speed-driven stride stretch (1.3x..1.55x) and hysteresis.
         let moving = self.moving();
@@ -857,10 +983,9 @@ impl Cat {
             let walk_stretch = mix(0.84, 1.55, smooth(25.0, 260.0, eff_speed));
             let run_stretch = mix(1.00, 1.42, smooth(160.0, 720.0, eff_speed));
             let (walk_pose, run_pose) = match self.manner.habits.gait {
+                Gait::Float | Gait::Glide => (base, base),
                 Gait::Step => (pose::walk(self.stride, walk_stretch), pose::gallop(self.stride, run_stretch)),
-                Gait::Hop => {
-                    (pose::hop(self.stride, walk_stretch, false), pose::hop(self.stride, run_stretch, true))
-                }
+                Gait::Hop => (pose::hop(self.stride, walk_stretch, false), pose::hop(self.stride, run_stretch, true)),
             };
             pose = pose.add_delta(&walk_pose, &base, moving * (1.0 - self.run_blend));
             pose = pose.add_delta(&run_pose, &base, moving * self.run_blend);
@@ -870,7 +995,8 @@ impl Cat {
         }
 
         // World-pinned micro-steps when turning/adjusting in place while standing.
-        if self.speed <= 10.0
+        if !matches!(self.manner.habits.gait, Gait::Float | Gait::Glide)
+            && (self.speed <= 10.0 || self.is_repositioning())
             && self.ball < 0.05
             && self.fall < 0.05
             && self.sit < 0.15
@@ -887,8 +1013,11 @@ impl Cat {
                 loc.z = ideal.z + delta.y;
                 if mp.stepping {
                     let lift = (mp.step_t * PI).sin();
-                    loc.y = 6.5 * lift;
-                    pose.paw_curl[i] = 0.55 * lift;
+                    // Turning back after a tap is a low shuffle. A full lift
+                    // here looks like a second strike on the same button.
+                    let height = if self.is_repositioning() { 1.7 } else { 6.5 };
+                    loc.y = height * lift;
+                    pose.paw_curl[i] = 0.08 * loc.y;
                 }
                 pose.paws[i] = loc;
             }
@@ -897,7 +1026,7 @@ impl Cat {
         // Inertia lean from ground acceleration & turn rate (gives real physical mass!).
         let fwd = dir(self.heading);
         let left = vec2(fwd.y, -fwd.x);
-        let lag = self.vel - self.vel_lag.pos;
+        let lag = (self.vel_lag.pos - self.vel) * self.manner.motion.inertia;
         let lag_fwd = (lag.dot(fwd) * 0.022).clamp(-6.5, 7.5) * (1.0 - self.ball) * (1.0 - self.fall);
         let lag_left = (lag.dot(left) * 0.018).clamp(-5.0, 5.0) * (1.0 - self.ball) * (1.0 - self.fall);
         pose.pelvis.z += lag_fwd * 0.40;
@@ -910,8 +1039,30 @@ impl Cat {
         pose.tail_side += (lag_left * 0.05 - self.yaw_lag * 0.18).clamp(-0.65, 0.65);
         pose.tail_curl_side += (lag_left * 0.08 - self.yaw_lag * 0.32).clamp(-0.95, 0.95);
 
+        let effort = (1.0 - self.sit) * (1.0 - self.fall) * (1.0 - self.ball);
+        pose.head.y -= lag_fwd.abs() * 0.24 * effort;
+        pose.head_pitch += lag_fwd * 0.019 * effort;
+        pose.head_roll -= lag_left * 0.025 * effort;
+        pose.tail_curl_up += (lag_fwd * 0.04).clamp(-0.26, 0.26) * effort;
+        for ear in &mut pose.ear_pitch {
+            *ear += (-lag_fwd).max(0.0) * 0.035 * effort;
+        }
+        let idle = smooth(0.65, 1.6, self.still) * effort;
+        let sway = self.phase(1.85);
+        let style = self.manner.idle;
+        pose.tail_side += sway.sin() * 0.21 * idle * style.tail_sway;
+        pose.tail_curl_side += (sway - 0.9).sin() * 0.45 * idle * style.tail_sway;
+        let idle = idle * style.sway;
+        pose.head_roll += self.phase(2.1).sin() * 0.07 * idle;
+        pose.chest.x += sway.sin() * 0.75 * idle;
+        pose.head.x += (sway - 0.3).sin() * idle;
+        let turn = smooth(8.0, 15.0, self.yaw_rate.abs()) * effort;
+        let landing = smooth(4.0, 7.0, self.yaw_lag.abs()) * (1.0 - turn) * effort;
+        pose.squash -= 0.075 * landing;
+        Channel::Jump.add(&mut pose, 4.2 * turn * self.manner.motion.bounce);
+
         // Subtle breathing & happy purr vibration + kneading paws!
-        let breath = self.breath.sin() * mix(0.65, 1.15, self.sleep);
+        let breath = style.breathing * self.breath.sin() * mix(0.65, 1.15, self.sleep);
         pose.chest.y += breath * 0.7;
         pose.head.y += breath * 0.6;
         if self.purr > 0.02 {
@@ -958,10 +1109,32 @@ impl Cat {
             pose.head.y -= 7.0 * self.stretch * (1.0 - 0.55 * fast_drag);
             pose.head_pitch += deg(10.0) * self.stretch;
             for (i, sx) in [(0usize, 5.0f32), (1, -5.0)] {
-                pose.paws[i] = pose.paws[i].lerp(vec3(aim.x + sx, 0.0, aim.z), pin);
+                let holds_prop = self.yarn_enabled && self.feedback().prop != crate::pet::Prop::Off;
+                let lift = if holds_prop { 7.0 } else { 0.0 };
+                pose.paws[i] = pose.paws[i].lerp(vec3(aim.x + sx, lift, aim.z), pin);
+                if holds_prop {
+                    pose.paw_curl[i] = pose.paw_curl[i].max(0.65 * pin);
+                }
             }
         }
 
+        if self.release > 0.0 {
+            let spring = (self.release * PI).sin();
+            pose.head.y += 3.0 * spring;
+            pose.head_pitch -= 0.12 * spring;
+            for paw in &mut pose.paws[..2] {
+                paw.y += 5.5 * spring;
+                paw.z -= 4.0 * spring;
+            }
+        }
+        if self.wake > 0.0 {
+            let rise = (self.wake * PI).sin();
+            pose.head_pitch -= deg(14.0) * rise;
+            pose.ear_splay = [-0.12 * rise; 2];
+            pose.chest.y += 5.0 * rise;
+            pose.head.y += 7.0 * rise;
+            Channel::Jump.add(&mut pose, rise * smooth(120.0, 350.0, self.pace) * 7.0);
+        }
         // Periodic yoga bow stretch while sitting.
         if let Some((Act::Stretch, t)) = self.act {
             let k = smooth(0.0, 0.55, t) * (1.0 - smooth(2.1, 2.8, t));
@@ -970,7 +1143,7 @@ impl Cat {
 
         // Curious gaze tracking (suppressed when asleep or inside a full-body paw slap).
         let in_slap = matches!(self.act, Some((Act::Paw(_), _)));
-        if !in_slap && self.ball < 0.3 {
+        if style.look_at_cursor && !in_slap && self.ball < 0.3 {
             pose.head_yaw += self.gaze_yaw;
             pose.head_roll += -self.gaze_yaw * 0.14;
             pose.look = self.gaze_look;
@@ -979,8 +1152,12 @@ impl Cat {
         // Meow: lift chin and open mouth.
         if let Some(t) = self.meow {
             let k = smooth(0.0, 0.2, t) * (1.0 - smooth(0.7, 1.1, t));
-            pose.head_pitch -= deg(15.0) * k;
-            pose.head.y += 1.6 * k;
+            let reach = if self.volume.is_some_and(Volume::loud) { 1.0 } else { 0.58 };
+            pose.head_pitch -= deg(19.0) * k * reach;
+            pose.head.y += 5.0 * k * reach;
+            pose.chest.y += 3.0 * k * reach;
+            pose.head_roll += 0.05 * (t * 38.0).sin() * reach * k;
+            pose.head_yaw *= 1.0 - k * 0.8;
             pose.eye_happy = pose.eye_happy.max(k);
         }
 
@@ -998,6 +1175,28 @@ impl Cat {
             }
         }
 
+        for (a, u) in self.layers() {
+            a.add_to(&mut pose, u, 1.);
+            for (i, ch) in [Channel::ReachLeft, Channel::ReachRight].into_iter().enumerate() {
+                if a.moves(ch) {
+                    let v = self.local(self.pointer);
+                    pose.paws[i] = pose.paws[i]
+                        .lerp(vec3(v.x.clamp(-24., 24.), pose.paws[i].y, v.z.clamp(22., 46.)), a.value(ch, u));
+                }
+            }
+        }
+        // Resolve the landing last so idle gaze and movement cannot turn the
+        // face away. Use the final heading even while the spin is winding down.
+        if self.fall > 0.0 {
+            let side = (self.heading + self.lands).cos().signum();
+            let landed = pose::fallen_toward(side, |rate| self.phase(rate));
+            pose = pose.lerp(&own(PoseName::Fallen, landed), self.fall);
+        }
+
+        if self.manner.habits.gait == Gait::Float {
+            let lift = (10. + 3. * self.phase(2.5).sin()) * (1. - self.sit) * (1. - self.ball) * (1. - self.fall);
+            Channel::Jump.add(&mut pose, lift);
+        }
         // Ear twitch and blinking.
         pose.ear_pitch[0] += self.twitch[0] * 0.55;
         pose.ear_pitch[1] += self.twitch[1] * 0.55;
@@ -1009,6 +1208,9 @@ impl Cat {
 
     /// How much of a walk or a run it is in.
     fn moving(&self) -> f32 {
+        if self.is_repositioning() {
+            return 0.0;
+        }
         smooth(4.0, 18.0, self.speed) * (1.0 - self.ball) * (1.0 - self.fall) * (1.0 - self.sit * 0.85)
     }
 
@@ -1022,8 +1224,21 @@ impl Cat {
         })
     }
 
+    pub(crate) fn part_actions(&self) -> impl Iterator<Item = (&Action, f32, f32)> {
+        let main = self.act.and_then(|(a, t)| {
+            if let Act::Custom(i) = a {
+                let a = &self.manner.actions[i];
+                Some((a, t / a.seconds, 1. - self.ball))
+            } else {
+                None
+            }
+        });
+        self.steps().map(|(a, w)| (a, self.stride, w)).chain(main).chain(self.layers().map(|(a, u)| (a, u, 1.)))
+    }
+
     fn opens_mouth(&self) -> f32 {
         let steps: f32 = self.steps().map(|(a, weight)| a.value(Channel::Mouth, self.stride) * weight).sum();
+        let steps = steps.max(self.extra(Channel::Mouth));
         match self.act {
             Some((Act::Custom(i), t)) => {
                 let action = &self.manner.actions[i];
@@ -1052,8 +1267,8 @@ impl Cat {
     fn rests_as(&self, trigger: Trigger) -> bool {
         match trigger {
             Trigger::Standing => self.still > 0.1 && self.sit < 0.5,
-            Trigger::Sitting => self.sit > 0.5 && self.still > 0.1,
-            Trigger::Lying => self.lie > 0.5,
+            Trigger::Sitting => self.sit > 0.5 && self.lie < 0.5 && self.still > 0.1,
+            Trigger::Lying => self.lie > 0.5 && self.sleep < 0.5,
             Trigger::Sleeping => self.sleep > 0.5,
             _ => true,
         }
@@ -1061,7 +1276,10 @@ impl Cat {
 
     /// Now and then does one of the pet's own actions for how it rests.
     fn play_tricks(&mut self) {
-        let busy = self.act.is_some() || self.speed > 2.0 || self.ball.max(self.stretch).max(self.loading) > 0.05;
+        let busy = self.act.is_some()
+            || self.meow.is_some()
+            || (self.speed > 2.0 && !self.is_repositioning())
+            || self.ball.max(self.stretch).max(self.loading) > 0.05;
         let way = if busy {
             None
         } else if self.sleep > 0.95 {
@@ -1089,35 +1307,6 @@ impl Cat {
         }
     }
 
-    /// Learns from the pointer's motion (even slow moves!) which side of it to stand on,
-    /// smoothly arcing through `[0, PI]` so the cat turns above the dot instead of moonwalking.
-    fn track(&mut self, gone: Vec2, dt: f32) {
-        let inst_pace = (gone.length() / dt.max(1e-4)).min(MAX_SPEED);
-        let pace_rate = if inst_pace > self.pace { 22.0 } else { 10.0 };
-        self.pace = ease(self.pace, inst_pace, pace_rate, dt);
-
-        if gone.length() > 0.02 {
-            let decay = if gone.dot(self.trail) < 0.0 { 9.0 } else { 0.85 };
-            self.trail = (self.trail * (-decay * dt).exp() + gone).clamp_length_max(24.0);
-        } else {
-            self.trail *= (-4.0 * dt).exp();
-        }
-        if self.trail.length() > 8.0 {
-            let way = self.trail.to_angle();
-            self.way_goal = if way >= 0.0 {
-                way
-            } else if way.cos().abs() > 0.25 {
-                if way.cos() > 0.0 { 0.0 } else { PI }
-            } else if self.at.x <= self.pointer.x {
-                0.0
-            } else {
-                PI
-            };
-        }
-        let way_rate = mix(6.5, 22.0, smooth(80.0, 480.0, self.pace));
-        self.way = ease(self.way, self.way_goal, way_rate, dt);
-    }
-
     /// Handles clicks (including rapid chaining), dragging, scrolling, shaking, and meow.
     fn react(&mut self, dt: f32, input: Input) {
         for i in 0..2 {
@@ -1128,8 +1317,15 @@ impl Cat {
         if input.buttons[0] && !(self.held[0] || self.held[2]) {
             self.pressed_at = self.pointer;
         }
-        if input.buttons[0] && (self.dragging || self.pressed_at.distance(self.pointer) > 6.0) {
+        self.release = (self.release - dt * 3.5).max(0.0);
+        let was_dragging = self.dragging;
+        if self.dragging && !input.buttons[0] && self.native(Trigger::DragEnd) {
+            self.release = 1.0;
+        }
+        if input.buttons[0] && (self.dragging || to_screen(self.pressed_at - self.pointer, 0.0).length() > 6.0) {
             self.dragging = true;
+            self.release = 0.0;
+            self.clicks.clear();
             // Release a held click-slap as soon as a drag starts so the cat walks / gallops
             // with all legs (especially hind legs!) instead of freezing in the slap pose.
             let clicked = self.custom().is_some_and(|a| a.on == Trigger::LeftClick);
@@ -1139,54 +1335,81 @@ impl Cat {
         } else if !input.buttons[0] {
             self.dragging = false;
         }
-        self.stretch = ease(self.stretch, f32::from(self.dragging), 12.0, dt);
+        self.gesture_edges(input, dt, was_dragging);
+        self.stretch = ease(self.stretch, f32::from(self.dragging && self.native(Trigger::Drag)), 12.0, dt);
 
-        // Click -> energetic paw slap (chains cleanly at 1.45x speed if clicked during recovery!).
-        let mask = u8::from(input.buttons[0])
-            | (u8::from(input.buttons[1]) << 1)
-            | (0b11 * u8::from(input.buttons[2]));
-        let was = u8::from(self.held[0]) | (u8::from(self.held[1]) << 1) | (0b11 * u8::from(self.held[2]));
-        let can_chain = match self.act {
-            None | Some((Act::Purr, _)) => true,
-            Some((act @ Act::Paw(_), t)) => t / act.seconds(&self.manner) > 0.52,
-            Some((act @ Act::Custom(i), t)) => match self.manner.actions[i].on {
-                Trigger::HardShake | Trigger::Volume => false,
-                Trigger::LeftClick | Trigger::RightClick | Trigger::MiddleClick => {
-                    t / act.seconds(&self.manner) > 0.52
-                }
-                _ => true,
-            },
-            _ => false,
+        // Keep edges, not held frames. Middle is its own event, even if another key is down.
+        let pressed = |i: usize| input.buttons[i] && !self.held[i];
+        let mask = if pressed(2) { 3 } else { u8::from(pressed(0)) | (u8::from(pressed(1)) << 1) };
+        let blocked =
+            matches!(self.act, Some((Act::Fall, _))) || self.custom().is_some_and(|a| a.on == Trigger::HardShake);
+        if blocked || input.shake == Some(Shake::Hard) {
+            self.clicks.clear();
+            self.meow = None;
+        } else if mask != 0 && !self.dragging {
+            let trigger = match mask {
+                3 => Trigger::MiddleClick,
+                2 => Trigger::RightClick,
+                _ => Trigger::LeftClick,
+            };
+            // History, feedback and sprite playback use physical press times,
+            // even while a previous pose delays the skeletal reaction.
+            self.flag(trigger);
+            if self.clicks.len() == 3 {
+                self.clicks.pop_back();
+            }
+            self.clicks.push_back((mask, trigger, self.clock));
+        }
+        let ready = match self.act {
+            Some((act @ Act::Paw(_), t)) => t >= act.seconds(&self.manner) * 0.52,
+            Some((Act::Custom(i), _)) => self.manner.actions[i].interruptible.unwrap_or_else(|| {
+                !matches!(
+                    self.manner.actions[i].on,
+                    Trigger::LeftClick | Trigger::RightClick | Trigger::MiddleClick | Trigger::HardShake
+                )
+            }),
+            Some((Act::Fall, _)) => false,
+            _ => true,
         };
-        if mask != 0 && was == 0 && can_chain {
+        if ready
+            && self.dash == 0.0
+            && let Some((mask, trigger, at)) = self.clicks.pop_front()
+        {
             let chained = matches!(self.act, Some((Act::Paw(_), _)));
-            let own = self.pick(if input.buttons[2] {
-                Trigger::MiddleClick
-            } else if input.buttons[0] {
-                Trigger::LeftClick
-            } else {
-                Trigger::RightClick
-            });
-            self.begin(own.map_or(Act::Paw(mask), Act::Custom));
-            self.paw_speed = if chained { 1.45 } else { 1.0 };
-            self.body.kick(|p| p.squash -= 0.08);
+            let own = self.select_primary(trigger, at);
+            if own.is_some() || self.native(trigger) {
+                self.begin(own.map_or(Act::Paw(mask), Act::Custom));
+                self.paw_speed = if chained { 1.45 } else { 1.0 };
+                self.body.kick(|p| p.squash -= 0.08 * self.manner.motion.bounce);
+            }
         }
         self.held = input.buttons;
 
-        if input.meow && !self.held.contains(&true) {
-            match self.pick(Trigger::Volume) {
-                Some(action) => self.begin(Act::Custom(action)),
-                None => {
-                    self.begin(Act::Meow);
-                    self.meow = Some(0.0);
-                }
+        // Built-in voice is an overlay. Repeated signals sustain an open
+        // mouth, including when the press lands during the release.
+        if let Some(t) = self.meow {
+            self.meow = (t + dt < 1.1).then_some(t + dt);
+        }
+        if let Some(v) = input.volume
+            && !blocked
+            && input.shake != Some(Shake::Hard)
+        {
+            let on = self.volume_trigger(v);
+            self.flag(on);
+            if let Some((Act::Custom(i), ref mut t)) = self.act
+                && self.manner.actions[i].on == on
+            {
+                *t = t.min(self.manner.actions[i].seconds * 0.55);
+            } else if let Some(action) = self.select_primary(on, self.clock) {
+                self.begin(Act::Custom(action));
+            } else if self.native(on) {
+                self.meow = Some(self.meow.unwrap_or(0.0).min(0.5));
             }
-            self.body.kick(|p| p.squash -= 0.06);
         }
 
         // Scroll wheel -> directional curled furball roll (forward on scroll down, backward on scroll up)
         // that scales speed with scroll intensity and always finishes cleanly upright without rewinding.
-        if input.scroll.abs() > 1e-3 {
+        if input.scroll.abs() > 1e-3 && self.scroll_native() {
             self.scrolled = 0.0;
             let dir_sign = input.scroll.signum();
             self.roll_dir = dir_sign;
@@ -1201,7 +1424,7 @@ impl Cat {
         } else {
             self.scrolled += dt;
         }
-        let rolling = self.scrolled < 0.28 && !matches!(self.act, Some((Act::Fall, _)));
+        let rolling = self.scrolled < 0.16 && !matches!(self.act, Some((Act::Fall, _)));
         if rolling {
             self.ball = ease(self.ball, 1.0, 18.0, dt);
             if input.scroll.abs() <= 1e-3 {
@@ -1212,7 +1435,7 @@ impl Cat {
             let rem = self.rolled.rem_euclid(TAU);
             let upright = !(0.05..TAU - 0.05).contains(&rem);
             if !upright {
-                let finish_speed = self.roll_vel.abs().clamp(9.5, 15.0);
+                let finish_speed = self.roll_vel.abs().max(21.0);
                 if self.roll_dir >= 0.0 {
                     let left = TAU - rem;
                     if finish_speed * dt >= left {
@@ -1230,7 +1453,7 @@ impl Cat {
                 }
             } else {
                 self.rolled = ease(wrap(self.rolled), 0.0, 22.0, dt);
-                self.ball = ease(self.ball, 0.0, 14.0, dt);
+                self.ball = ease(self.ball, 0.0, 22.0, dt);
                 if self.ball < 0.005 {
                     (self.ball, self.rolled, self.roll_vel) = (0.0, 0.0, 0.0);
                 }
@@ -1243,8 +1466,9 @@ impl Cat {
         match (input.shake, self.act) {
             (Some(Shake::Hard), Some((Act::Fall, _))) => {}
             (Some(Shake::Hard), _) if shaken => {}
-            (Some(Shake::Hard), _) => match self.pick(Trigger::HardShake) {
+            (Some(Shake::Hard), _) => match self.primary(Trigger::HardShake) {
                 Some(action) => self.begin(Act::Custom(action)),
+                None if !self.native(Trigger::HardShake) => {}
                 None => {
                     self.begin(Act::Fall);
                     let side = if self.heading.cos() >= 0.0 { 0.0 } else { PI };
@@ -1252,8 +1476,10 @@ impl Cat {
                 }
             },
             (Some(Shake::Gentle), None | Some((Act::Custom(_), _))) if idle => {
-                let action = self.pick(Trigger::Shake);
-                self.begin(action.map_or(Act::Purr, Act::Custom));
+                let action = self.primary(Trigger::Shake);
+                if action.is_some() || self.native(Trigger::Shake) {
+                    self.begin(action.map_or(Act::Purr, Act::Custom));
+                }
             }
             _ => {}
         }
@@ -1270,16 +1496,20 @@ impl Cat {
                 }
                 Act::Fall => {
                     t += dt;
-                    self.spin =
-                        2.0 * TAU * smooth(0.0, 0.75, t) + self.lands * (smooth(0.0, 0.75, t) - smooth(2.25, 2.65, t));
-                    fall = smooth(0.55, 0.85, t) * (1.0 - smooth(2.3, 2.65, t));
+                    // Finish the turn, tip over, then roll upright before steering resumes.
+                    self.spin = (2.0 * TAU + self.lands) * smooth(0.0, 0.72, t);
+                    fall = smooth(0.69, 0.99, t) * (1.0 - smooth(2.18, 2.58, t));
                     dizzy = smooth(0.2, 0.4, t) * (1.0 - smooth(2.4, 2.7, t));
                 }
                 Act::Paw(mask) => {
                     let dur = act.seconds(&self.manner);
                     let down = |i: usize| mask & (1 << i) != 0 && (self.held[i] || self.held[2]);
                     let holds = down(0) || down(1);
+                    let previous = t;
                     let hold_t = dur * 0.55;
+                    if !self.clicks.is_empty() {
+                        self.paw_speed = 1.55;
+                    }
                     t = if holds { (t + dt * self.paw_speed).min(hold_t) } else { t + dt * self.paw_speed };
                     let u = (t / dur).clamp(0.0, 1.0);
                     let reach = pose::tap_reach(u);
@@ -1288,13 +1518,11 @@ impl Cat {
                             *out = reach;
                         }
                     }
-                    if (0.38..0.78).contains(&u) {
-                        impact = (1.0 - (u - 0.38) / 0.38).clamp(0.0, 1.0).powf(1.4);
+                    // Emit once on contact. A held paw stays planted without
+                    // freezing the burst or pulsing again when released.
+                    if previous < 0.40 * dur && t >= 0.40 * dur {
+                        impact = 1.0;
                     }
-                }
-                Act::Meow => {
-                    t += dt;
-                    self.meow = Some(t.min(1.1));
                 }
                 Act::Stretch => t += dt,
                 Act::Custom(i) => {
@@ -1315,7 +1543,7 @@ impl Cat {
                                 impact = (1.0 - since).powf(1.4);
                             }
                         }
-                        None => {}
+                        _ => {}
                     }
                 }
             }
@@ -1323,7 +1551,14 @@ impl Cat {
             let can_be_left = act != Act::Fall && act != Act::Stretch && self.stays();
             let left_behind = can_be_left && self.pointer.distance(self.at) > 260.0 && self.pace < 200.0;
             let stirred = self.custom().is_some_and(|a| !self.rests_as(a.on));
-            if done || left_behind || stirred {
+            if done
+                && !left_behind
+                && !stirred
+                && let Act::Custom(i) = act
+                && let Some(next) = self.next_action(i)
+            {
+                self.begin(Act::Custom(next));
+            } else if done || left_behind || stirred {
                 self.end_act();
             } else {
                 self.act = Some((act, t));
@@ -1348,132 +1583,20 @@ impl Cat {
 
         self.play_tricks();
         // Occasional relaxing bow stretch while sitting.
-        if self.sit > 0.9 && self.lie < 0.1 && self.fall == 0.0 && self.act.is_none() && self.clock > self.next_stretch
+        if self.manner.idle.stretch
+            && self.resting()
+            && self.sit > 0.9
+            && self.lie < 0.1
+            && self.fall == 0.0
+            && self.meow.is_none()
+            && self.act.is_none()
+            && self.clock > self.next_stretch
         {
             self.next_stretch = self.clock + 30.0 + 25.0 * f64::from(self.roll_dice());
             if !self.manner.actions.iter().any(|a| a.on == Trigger::Sitting) {
                 self.begin(Act::Stretch);
                 self.body.kick(|p| p.squash += 0.06);
             }
-        }
-    }
-
-    /// Plays with and follows the cursor dot: turns smoothly to follow slow backward moves
-    /// instead of moonwalking, dashes after fast cursor jumps, turns face-first toward the
-    /// viewer, and feeds velocity & turn inertia springs.
-    fn follow(&mut self, dt: f32) {
-        let home = self.pointer - dir(self.way) * REACH;
-        let can_move = !self.resting() && !self.stays();
-        let before = self.at;
-
-        let to_dot = self.pointer - self.at;
-        let dist = to_dot.length();
-        let fwd = dir(self.heading);
-        let dot_speed = self.pointer_vel.length();
-
-        if can_move {
-            let to = home - self.at;
-            // When the user nudges the dot slowly toward the cat's nose (before `way` arcs around),
-            // let the cat pause briefly and watch/turn instead of sliding backwards like a pushrod.
-            let approaching_front = self.ball < 0.2
-                && !self.dragging
-                && dot_speed > 3.0
-                && dist < REACH
-                && dist > REACH * 0.45
-                && to.length() < 12.0
-                && to.dot(fwd) < 0.0;
-            if !approaching_front {
-                // Dynamically accelerate follow responsiveness with mouse speed & gap
-                // (calm ~13/s -> fast drag/whip up to 39..44/s, matching official 0.026s tow!).
-                let speed_urgency = smooth(110.0, 820.0, self.pace);
-                let gap_urgency = smooth(45.0, 220.0, to.length());
-                let urgency = speed_urgency.max(gap_urgency);
-                let rate = if self.dragging {
-                    mix(20.0, 44.0, urgency)
-                } else {
-                    mix(13.0, 39.0, urgency)
-                };
-                self.at += to * (1.0 - (-rate * dt).exp());
-            }
-        }
-
-        let inst_vel = (self.at - before) / dt.max(1e-4);
-        self.vel = self.vel.lerp(inst_vel.clamp_length_max(MAX_SPEED), 1.0 - (-24.0 * dt).exp());
-        self.vel_lag.step(self.vel, 300.0, 17.0, dt);
-        self.speed = self.vel.length();
-        if self.speed < 0.8 {
-            self.speed = 0.0;
-        }
-
-        // Gait hysteresis (walk <-> rotary gallop): snaps into gallop briskly on fast moves/drags.
-        let fast_enough = self.speed > 165.0 || (self.speed > 110.0 && self.pace > 380.0);
-        if fast_enough {
-            self.run_hold += dt;
-            if self.run_hold > 0.03 {
-                self.running = true;
-            }
-        } else if self.speed < 105.0 {
-            self.run_hold = 0.0;
-            self.running = false;
-        }
-        self.run_blend = ease(self.run_blend, f32::from(self.running), 16.0, dt);
-
-        // Advance gait stride (matches actual heading alignment so feet never slip backward mid-turn).
-        let vel_fwd = if self.speed > 2.0 { self.vel.dot(fwd) / self.speed } else { 1.0 };
-        let stride_sign = if vel_fwd < -0.35 { -1.0 } else { 1.0 };
-        self.stride = (self.stride + stride_sign * dt * self.stride_rate()).rem_euclid(1.0);
-
-        // Turning with look-ahead & front-facing route preference.
-        let side = if wrap(self.way - FRAC_PI_2) >= 0.0 { 1.0 } else { -1.0 };
-        let lead = (self.pointer_vel * mix(0.045, 0.10, smooth(120.0, 380.0, dot_speed))).clamp_length_max(REACH * 1.4);
-        let aim_point = self.pointer + lead;
-        let goal = if matches!(self.act, Some((Act::Stretch, _))) {
-            FRAC_PI_2 + 1.1 * side
-        } else if self.aims() && dist > 4.0 {
-            wrap(to_dot.to_angle())
-        } else if self.speed > 10.0 {
-            // Face the cat's actual travel direction (blending in cursor aim when aligned)
-            // so slow backward/lateral moves smoothly turn around instead of moonwalking.
-            let vel_ang = self.vel.to_angle();
-            let aim_ang = (aim_point - self.at).to_angle();
-            let align = dir(vel_ang).dot(dir(aim_ang));
-            let aim_w = smooth(0.15, 0.85, align) * 0.55;
-            wrap(vel_ang + wrap(aim_ang - vel_ang) * aim_w)
-        } else {
-            // Settled: face toward viewer with a shoulder angled toward the dot.
-            FRAC_PI_2 + 0.5 * side
-        };
-
-        let turning = match self.act {
-            None | Some((Act::Stretch | Act::Paw(_), _)) => true,
-            Some((Act::Custom(_), _)) => !self.stays(),
-            _ => false,
-        };
-        let prev_heading = self.heading;
-        if turning {
-            let mut turn = wrap(goal - self.heading);
-            // Prefer turning through the front (showing face to user) on near-180° flips.
-            if turn.abs() > 2.65 {
-                let front_sign = if wrap(FRAC_PI_2 - self.heading) >= 0.0 { 1.0 } else { -1.0 };
-                turn = front_sign * turn.abs();
-            }
-            let urgency = smooth(110.0, 820.0, self.pace.max(self.speed)).max(smooth(0.6, 1.9, turn.abs()) * 0.75);
-            let rate = if self.speed > 10.0 || self.aims() {
-                mix(12.5, 21.5, urgency)
-            } else {
-                5.5
-            };
-            let step = (rate * dt).min(turn.abs());
-            self.heading = wrap(self.heading + turn.signum() * step);
-        }
-        self.yaw_rate = wrap(self.heading - prev_heading) / dt.max(1e-4);
-        // Damped spring on angular turn rate for tail & body whip.
-        let sub = 4;
-        let h = dt / sub as f32;
-        for _ in 0..sub {
-            let acc = (self.yaw_rate.clamp(-8.0, 8.0) - self.yaw_lag) * 210.0 - self.yaw_lag_vel * 13.0;
-            self.yaw_lag_vel += acc * h;
-            self.yaw_lag += self.yaw_lag_vel * h;
         }
     }
 
@@ -1486,7 +1609,7 @@ impl Cat {
         // so fast sweeps & drags visibly accelerate the legs right away.
         let drive = self.speed.max(self.pace * 0.72);
         let boost = 1.0 + 0.35 * smooth(240.0, 1100.0, self.pace);
-        ((drive / step) * boost).clamp(lo, hi)
+        ((drive / step) * boost).clamp(lo, hi) * self.manner.motion.stride_rate
     }
 
     fn roll_dice(&mut self) -> f32 {
@@ -1499,8 +1622,12 @@ impl Cat {
     }
 
     fn blinking(&mut self) -> f32 {
+        if !self.manner.idle.blinking {
+            return self.sleep;
+        }
         if self.clock > self.next_blink {
-            self.next_blink = self.clock + 1.8 + 2.7 * f64::from(self.roll_dice());
+            let [lo, hi] = self.manner.idle.blink_interval;
+            self.next_blink = self.clock + f64::from(lo) + f64::from(hi - lo) * f64::from(self.roll_dice());
         }
         let left = (self.next_blink - self.clock) as f32;
         let shut = if left < 0.16 { ((1.0 - left / 0.16) * PI).sin() } else { 0.0 };
@@ -1511,7 +1638,7 @@ impl Cat {
         if self.clock > self.next_twitch {
             self.next_twitch = self.clock + 2.5 + 3.5 * f64::from(self.roll_dice());
             let which = (self.roll_dice() * 2.0) as usize;
-            self.twitch[which.min(1)] = 0.5;
+            self.twitch[which.min(1)] = 0.5 * self.manner.idle.ear_twitch;
         }
         for t in &mut self.twitch {
             *t = ease(*t, 0.0, 6.0, dt);
@@ -1528,7 +1655,7 @@ impl Cat {
     pub fn facing_viewer(manner: Arc<Manner>) -> Self {
         let mut cat = Cat::new(Vec2::ZERO);
         cat.manner = manner;
-        (cat.heading, cat.way, cat.way_goal, cat.sit) = (FRAC_PI_2, FRAC_PI_2, FRAC_PI_2, 1.0);
+        (cat.heading, cat.way, cat.sit) = (FRAC_PI_2, FRAC_PI_2, 1.0);
         cat.at = cat.pointer - dir(FRAC_PI_2) * REACH;
         cat.pose = cat.wanted();
         cat.body.hold(cat.pose);
@@ -1646,7 +1773,12 @@ mod tests {
             fast.update(DT, Input::at(pf));
         }
         assert!(fast.speed > slow.speed * 5.0, "fast={} slow={}", fast.speed, slow.speed);
-        assert!(fast.stride_rate() > slow.stride_rate() * 1.8, "fast_hz={} slow_hz={}", fast.stride_rate(), slow.stride_rate());
+        assert!(
+            fast.stride_rate() > slow.stride_rate() * 1.8,
+            "fast_hz={} slow_hz={}",
+            fast.stride_rate(),
+            slow.stride_rate()
+        );
         assert!(fast.run_blend > 0.85 && slow.run_blend < 0.05);
         // Even at 620 units/s, fast follow stays close behind the cursor instead of trailing far behind.
         assert!((fast.target() - fast.at).length() < REACH + 30.0);
@@ -1705,7 +1837,11 @@ mod tests {
         assert!(cat.dragging && cat.stretch > 0.9, "should be in drag pose");
         assert!(hind_lifts > 40, "hind legs were frozen while dragging: lifts={hind_lifts}");
         assert!(max_hind_y > 5.0, "hind legs barely lifted while dragging: max_y={max_hind_y}");
-        assert!(max_hind_z - min_hind_z > 14.0, "hind legs barely strode while dragging: span={}", max_hind_z - min_hind_z);
+        assert!(
+            max_hind_z - min_hind_z > 14.0,
+            "hind legs barely strode while dragging: span={}",
+            max_hind_z - min_hind_z
+        );
     }
 
     #[test]
@@ -1976,7 +2112,7 @@ mod tests {
     #[test]
     fn a_shake_in_the_middle_of_a_meow_ends_it() {
         let mut cat = Cat::new(Vec2::ZERO);
-        cat.update(DT, Input { meow: true, ..at(0.0, 0.0) });
+        cat.update(DT, Input { volume: Some(Volume::key(Change::Up)), ..at(0.0, 0.0) });
         run(&mut cat, at(0.0, 0.0), 0.3);
         cat.update(DT, Input { shake: Some(Shake::Hard), ..at(0.0, 0.0) });
         run(&mut cat, at(0.0, 0.0), 4.0);
@@ -2008,7 +2144,7 @@ mod tests {
                 buttons: [i % 7 == 0, i % 11 == 0, i % 13 == 0],
                 scroll: if i % 400 < 60 { if i % 800 < 400 { 25.0 } else { -25.0 } } else { 0.0 },
                 loading: i % 900 < 200,
-                meow: i % 333 == 0,
+                volume: (i % 333 == 0).then_some(Volume::key(Change::Up)),
                 shake: [None, Some(Shake::Gentle), Some(Shake::Hard)][(i % 1000 == 0) as usize * (1 + i / 1000 % 2)],
             };
             cat.update(if i % 50 == 0 { 9.0 } else { DT }, input);

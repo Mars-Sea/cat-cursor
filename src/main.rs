@@ -6,6 +6,7 @@ mod pets;
 mod platform;
 mod settings;
 mod skill;
+mod sound;
 mod tray;
 
 use std::{env, error::Error, process::ExitCode};

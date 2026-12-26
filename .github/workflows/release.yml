@@ -56,7 +56,7 @@ jobs:
           chmod +x release/cat-cursor
           lipo -info release/cat-cursor
 
-          APP="release/Cat Cursor.app"
+          APP="release/PawCursor.app"
           mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
           cp -f release/cat-cursor "$APP/Contents/MacOS/cat-cursor"
           cat > "$APP/Contents/Info.plist" <<EOF
@@ -65,9 +65,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleName</key>
-            <string>Cat Cursor</string>
+            <string>PawCursor</string>
             <key>CFBundleDisplayName</key>
-            <string>Cat Cursor</string>
+            <string>PawCursor</string>
             <key>CFBundleIdentifier</key>
             <string>local.cat-cursor</string>
             <key>CFBundleVersion</key>
@@ -165,7 +165,7 @@ jobs:
           cat > release-notes.md <<'EOF'
           ## 下载说明
 
-          - **macOS（Apple Silicon / Intel 通用）**：下载 `Cat-Cursor-macos-universal.zip`，解压后双击 `Cat Cursor.app` 运行（首次打开如提示未签名，可右键选择「打开」或在「系统设置 → 隐私与安全性」中允许）。
+          - **macOS（Apple Silicon / Intel 通用）**：下载 `Cat-Cursor-macos-universal.zip`，解压后双击 `PawCursor.app` 运行（首次打开如提示未签名，可右键选择「打开」或在「系统设置 → 隐私与安全性」中允许）。
           - **Windows（64 位）**：下载 `cat-cursor-windows-x86_64.exe` 直接运行，或在终端中传入 `--help` 查看命令行选项。
           - **校验文件**：见 `SHA256SUMS.txt`。
           EOF
@@ -181,7 +181,7 @@ jobs:
               artifacts/Cat-Cursor-macos-universal.zip \
               artifacts/cat-cursor-windows-x86_64.exe \
               artifacts/SHA256SUMS.txt \
-              --title "Cat Cursor ${TAG}" \
+              --title "PawCursor ${TAG}" \
               --notes-file release-notes.md \
               --generate-notes
           fi

@@ -85,6 +85,9 @@ impl Options {
             size: self.size.unwrap_or(saved.size),
             pet: self.pet.as_ref().unwrap_or(&saved.pet).clone(),
             replace: saved.replace && !self.follow && !self.demo,
+            yarn: saved.yarn,
+            sound: saved.sound,
+            swipe_to_nest: saved.swipe_to_nest,
         }
     }
 }
@@ -219,6 +222,7 @@ struct Scene {
     arrow: platform::Arrow,
     senses: platform::Senses,
     shakes: ShakeDetector,
+    sounds: crate::sound::Sounds,
     cat: Cat,
     /// Which frame of a sprite sheet shows what the cat does.
     player: Player,
@@ -303,25 +307,20 @@ impl App {
     fn start(&mut self, target: &ActiveEventLoop) -> Result<Scene, Box<dyn Error>> {
         // The platform asks for just what it needs of them.
         target.listen_device_events(DeviceEvents::Never);
-        let cat_window = Stage::window(target, "Cat Cursor")?;
+        let cat_window = Stage::window(target, "PawCursor")?;
         let (mut renderer, surface) = Renderer::new(Some(cat_window.clone().into()))?;
         let surface = surface.ok_or("no surface")?;
         let canvas = renderer.canvas(surface, 64)?;
         let cat_stage = Stage { window: cat_window, canvas, half: HALF_SIZE, shown: false, last_corner: None };
-        let nest_window = Stage::window(target, "Cat Cursor Bed")?;
+        let nest_window = Stage::window(target, "PawCursor Bed")?;
         let nest_surface = renderer.surface(nest_window.clone().into())?;
         let nest_canvas = renderer.canvas(nest_surface, 64)?;
-        let nest_stage = Stage {
-            window: nest_window,
-            canvas: nest_canvas,
-            half: NEST_HALF_SIZE,
-            shown: false,
-            last_corner: None,
-        };
+        let nest_stage =
+            Stage { window: nest_window, canvas: nest_canvas, half: NEST_HALF_SIZE, shown: false, last_corner: None };
         let dot_stage = if platform::POINT_IS_CURSOR {
             None
         } else {
-            let window = Stage::window(target, "Cat Cursor Point")?;
+            let window = Stage::window(target, "PawCursor Point")?;
             let surface = renderer.surface(window.clone().into())?;
             let canvas = renderer.canvas(surface, 32)?;
             Some(Stage { window, canvas, half: DOT_HALF_SIZE, shown: false, last_corner: None })
@@ -352,6 +351,7 @@ impl App {
             arrow: platform::Arrow::default(),
             senses: platform::Senses::new(),
             shakes: ShakeDetector::default(),
+            sounds: Default::default(),
             cat,
             player: Player::default(),
             scale,
@@ -388,6 +388,8 @@ impl App {
         let Ok(mut pet) = pets::open(id) else { return };
         scene.renderer.set_atlas(pet.atlas());
         scene.cat.set_manner(pet.manner.clone());
+        scene.player = Player::default();
+        scene.sounds = Default::default();
         // The old icon does until the next start.
         let _ = scene.tray.set_pet(&mut scene.renderer, &pet);
         pet.drop_images();
@@ -431,6 +433,9 @@ impl App {
             match command {
                 Command::Show(shown) => self.shown = shown,
                 Command::Replace(replace) => self.set(|s| s.replace = replace),
+                Command::Yarn(on) => self.set(|s| s.yarn = on),
+                Command::Sound(on) => self.set(|s| s.sound = on),
+                Command::Swipe(on) => self.set(|s| s.swipe_to_nest = on),
                 Command::Nest(rest) => nest_command = Some(rest),
                 Command::Size(size) => self.set(|s| s.size = size),
                 Command::Pet(pet) => {
@@ -456,6 +461,7 @@ impl App {
         let size = self.unit();
         let scene = self.scene.as_mut()?;
         if !self.shown {
+            scene.sounds.stop();
             scene.arrow.show();
             scene.cat_stage.show(false);
             scene.nest_stage.show(false);
@@ -482,22 +488,27 @@ impl App {
                 scene.nest_drawn = None;
             }
         }
-        let signals = if self.options.demo { Signals::default() } else { scene.senses.read() };
-        let shake = if self.options.demo {
+        let signals = if self.options.demo {
+            Signals::default()
+        } else {
+            let signals = scene.senses.read();
+            // Drain scroll, click and volume events accumulated while hidden.
+            if scene.cat_stage.shown { signals } else { Signals::default() }
+        };
+        let shake = if self.options.demo || signals.buttons.contains(&true) {
+            // A drag can change direction many times without being a shake.
+            scene.shakes = ShakeDetector::default();
             None
         } else {
-            scene.shakes.add(scene.pointer / scene.scale, (now - self.started).as_secs_f64())
+            scene.shakes.detect(
+                scene.pointer / scene.scale,
+                (now - self.started).as_secs_f64(),
+                self.settings.swipe_to_nest,
+            )
         };
 
-        // Fast horizontal left-right swipe (or menu toggle) sends the cat to its corner bed / wakes it.
-        let want_nest = if let Some(rest) = nest_command {
-            Some(rest)
-        } else if shake == Some(Shake::Nest) {
-            Some(!scene.cat.is_resting_in_nest())
-        } else {
-            None
-        };
-        if let Some(rest) = want_nest {
+        // Nest rest is explicit. Ordinary desktop clicks must never end it.
+        if let Some(rest) = nest_request(nest_command, shake, &scene.cat) {
             if rest {
                 scene.nest_screen = nest_corner(&scene.cat_stage.window, scene.pointer, scene.unit, scene.scale);
                 scene.cat.go_to_nest((scene.nest_screen / scene.unit).as_vec2());
@@ -516,11 +527,13 @@ impl App {
             buttons: signals.buttons,
             scroll: signals.scroll,
             loading: signals.loading,
-            meow: signals.volume,
+            volume: signals.volume,
             shake: shake.filter(|&s| s != Shake::Nest),
         };
+        scene.cat.yarn_enabled = self.settings.yarn;
         scene.cat.update(dt, input);
         scene.player.step(&scene.cat, dt);
+        scene.sounds.update(&scene.cat, dt, input.volume.is_some(), self.settings.sound && !self.options.demo);
 
         // Animate the corner cat bed smoothly on appear/disappear; redraw 0 frames/s once settled!
         let nest_goal = f32::from(scene.cat.is_resting_in_nest());
@@ -626,6 +639,10 @@ impl App {
     }
 }
 
+fn nest_request(command: Option<bool>, shake: Option<Shake>, cat: &Cat) -> Option<bool> {
+    command.or_else(|| (shake == Some(Shake::Nest)).then(|| !cat.is_resting_in_nest()))
+}
+
 impl Scene {
     fn replace_arrow(&mut self, replace: bool, now: Instant) {
         if now - self.cursor_checked >= CURSOR_CHECK {
@@ -711,6 +728,30 @@ mod tests {
     }
 
     #[test]
+    fn nest_ignores_clicks_until_another_swipe_or_menu_command() {
+        let mut cat = Cat::new(Vec2::ZERO);
+        assert_eq!(nest_request(None, Some(Shake::Nest), &cat), Some(true));
+        cat.go_to_nest(Vec2::new(300.0, 180.0));
+        for _ in 0..180 {
+            cat.update(1.0 / 60.0, Input::default());
+        }
+        assert!(cat.is_settled_in_nest());
+        for button in 0..3 {
+            for frame in 0..20 {
+                let mut input = Input::at(Vec2::new(frame as f32 * 12.0, 100.0));
+                input.buttons[button] = matches!(frame, 1 | 3 | 5..=14);
+                input.scroll = if frame == 17 { 40.0 } else { 0.0 };
+                assert_eq!(nest_request(None, input.shake, &cat), None);
+                cat.update(1.0 / 60.0, input);
+                assert!(cat.is_settled_in_nest());
+            }
+        }
+        assert_eq!(nest_request(None, Some(Shake::Hard), &cat), None);
+        assert_eq!(nest_request(None, Some(Shake::Nest), &cat), Some(false));
+        assert_eq!(nest_request(Some(false), None, &cat), Some(false));
+    }
+
+    #[test]
     fn reads_its_options() {
         assert_eq!(parse(&[]), Ok(Options::default()));
         assert_eq!(parse(&["--follow"]), Ok(Options { follow: true, ..Default::default() }));
@@ -731,10 +772,13 @@ mod tests {
 
     #[test]
     fn options_go_over_what_was_saved() {
-        let saved = Settings { size: 80, pet: "orange".into(), replace: true };
+        let saved = Settings { size: 80, pet: "orange".into(), replace: true, ..Default::default() };
         assert_eq!(Options::default().over(&saved), saved);
         let options = Options { size: Some(200), follow: true, ..Default::default() };
-        assert_eq!(options.over(&saved), Settings { size: 200, pet: "orange".into(), replace: false });
+        assert_eq!(
+            options.over(&saved),
+            Settings { size: 200, pet: "orange".into(), replace: false, ..Default::default() }
+        );
         let options = Options { pet: Some("fox".into()), ..Default::default() };
         assert_eq!(options.over(&saved).pet, "fox");
     }

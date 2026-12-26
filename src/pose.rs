@@ -62,6 +62,7 @@ pub struct Pose {
 
     /// Gaze pupil offset (`look.x` right/left, `look.y` up/down) and eyelids.
     pub look: Vec2,
+    pub eye_delta: [f32; 2],
     pub eye_open: f32,
     pub eye_happy: f32,
 
@@ -95,6 +96,7 @@ impl Default for Pose {
             tail_curl_side: 0.0,
             tail_wave: 0.0,
             look: Vec2::ZERO,
+            eye_delta: [0.; 2],
             eye_open: 1.0,
             eye_happy: 0.0,
             shadow_scale: 1.0,
@@ -172,6 +174,7 @@ fn springs() -> (Pose, Pose) {
         tail_curl_side: 10.0,
         tail_wave: 10.0,
         look: Vec2::splat(26.0),
+        eye_delta: [34.; 2],
         eye_open: 34.0,
         eye_happy: 22.0,
         shadow_scale: 20.0,
@@ -200,6 +203,7 @@ fn springs() -> (Pose, Pose) {
         tail_curl_side: 0.46,
         tail_wave: 0.70,
         look: Vec2::splat(0.82),
+        eye_delta: [0.85; 2],
         eye_open: 0.85,
         eye_happy: 0.80,
         shadow_scale: 0.85,
@@ -280,12 +284,7 @@ pub fn sit(side: f32) -> Pose {
         chest: vec3(0.0, 33.5, 3.5),
         head: vec3(0.0, 61.5, 12.0),
         head_pitch: deg(-2.0),
-        paws: [
-            vec3(7.6, 0.0, 14.0),
-            vec3(-7.6, 0.0, 14.0),
-            vec3(11.5, 0.0, -4.5),
-            vec3(-11.5, 0.0, -4.5),
-        ],
+        paws: [vec3(7.6, 0.0, 14.0), vec3(-7.6, 0.0, 14.0), vec3(11.5, 0.0, -4.5), vec3(-11.5, 0.0, -4.5)],
         tail_lift: deg(-10.0),
         tail_curl_up: deg(12.0),
         tail_side: side * 1.45,
@@ -302,12 +301,7 @@ pub fn loaf(side: f32) -> Pose {
         chest: vec3(0.0, 15.0, 7.5),
         head: vec3(0.0, 30.0, 20.5),
         head_pitch: deg(-2.0),
-        paws: [
-            vec3(8.8, 0.0, 17.5),
-            vec3(-8.8, 0.0, 17.5),
-            vec3(11.2, 0.0, -10.0),
-            vec3(-11.2, 0.0, -10.0),
-        ],
+        paws: [vec3(8.8, 0.0, 17.5), vec3(-8.8, 0.0, 17.5), vec3(11.2, 0.0, -10.0), vec3(-11.2, 0.0, -10.0)],
         tail_lift: deg(-12.0),
         tail_curl_up: deg(8.0),
         tail_side: side * 1.25,
@@ -350,12 +344,7 @@ pub fn stretch() -> Pose {
         head: vec3(0.0, 29.0, 29.5),
         head_pitch: deg(16.0),
         ear_pitch: [deg(14.0); 2],
-        paws: [
-            vec3(9.0, 0.0, 35.0),
-            vec3(-9.0, 0.0, 35.0),
-            vec3(10.0, 0.0, -20.5),
-            vec3(-10.0, 0.0, -20.5),
-        ],
+        paws: [vec3(9.0, 0.0, 35.0), vec3(-9.0, 0.0, 35.0), vec3(10.0, 0.0, -20.5), vec3(-10.0, 0.0, -20.5)],
         tail_lift: deg(76.0),
         tail_curl_up: deg(32.0),
         eye_happy: 1.0,
@@ -371,12 +360,7 @@ pub fn ball() -> Pose {
         head: vec3(0.0, 25.0, 9.0),
         head_pitch: deg(34.0),
         ear_pitch: [deg(86.0); 2],
-        paws: [
-            vec3(8.0, 12.0, 6.0),
-            vec3(-8.0, 12.0, 6.0),
-            vec3(8.0, 12.0, -6.0),
-            vec3(-8.0, 12.0, -6.0),
-        ],
+        paws: [vec3(8.0, 12.0, 6.0), vec3(-8.0, 12.0, 6.0), vec3(8.0, 12.0, -6.0), vec3(-8.0, 12.0, -6.0)],
         paw_curl: [0.9; 4],
         tail_lift: deg(-22.0),
         tail_curl_up: deg(32.0),
@@ -390,37 +374,53 @@ pub fn ball() -> Pose {
     }
 }
 
-/// On its back after spinning dizzy, paws kicking softly in the air.
-/// `phase` tells how far along something that turns at so many radians a second is.
-pub fn fallen(phase: impl Fn(f32) -> f32) -> Pose {
+/// Roll the skeleton over its spine. Legs stay on the belly side in local
+/// coordinates. Mirror the roll and the head turn together for a left landing.
+pub fn fallen_toward(side: f32, phase: impl Fn(f32) -> f32) -> Pose {
     let kick = |i: f32| (phase(7.5) + i * 1.9).sin();
     Pose {
-        root_roll: 0.0,
-        pelvis: vec3(0.0, 14.5, -14.0),
-        chest: vec3(0.0, 14.5, 12.0),
-        head: vec3(0.0, 18.0, 27.5),
-        head_pitch: deg(28.0),
-        head_roll: 0.12 * phase(2.8).sin(),
-        ear_pitch: [deg(-4.0); 2],
-        ear_splay: [deg(10.0); 2],
+        root_roll: -side * deg(176.0),
+        pelvis: vec3(0.0, 29.5, -14.5),
+        chest: vec3(0.0, 29.5, 11.5),
+        head: vec3(-side * 4.0, 25.0, 36.0),
+        head_pitch: deg(24.0),
+        head_yaw: side * deg(73.0),
+        head_roll: side * (deg(70.0) + 0.07 * phase(2.8).sin()),
+        ear_pitch: [deg(7.0); 2],
+        ear_splay: [deg(8.0); 2],
         paws: [
-            vec3(11.0, 28.0 + 4.5 * kick(0.5), 16.0 + 3.5 * kick(0.0)),
-            vec3(-11.0, 26.0 + 4.5 * kick(1.5), 18.0 + 3.5 * kick(1.0)),
-            vec3(11.5, 27.0 + 4.5 * kick(2.5), -14.0 + 3.5 * kick(2.0)),
-            vec3(-11.5, 29.0 + 4.5 * kick(3.5), -12.0 + 3.5 * kick(3.0)),
+            vec3(9.0, -4.0 + 2.5 * kick(0.5), 9.0 + 3.0 * kick(0.0)),
+            vec3(-9.0, -4.0 + 2.5 * kick(1.5), 9.0 + 3.0 * kick(1.0)),
+            vec3(10.0, -5.0 + 2.0 * kick(2.5), -16.0 + 3.0 * kick(2.0)),
+            vec3(-10.0, -5.0 + 2.0 * kick(3.5), -16.0 + 3.0 * kick(3.0)),
         ],
         paw_curl: [0.55; 4],
-        tail_lift: deg(24.0),
-        tail_curl_up: deg(42.0) + deg(18.0) * phase(2.4).sin(),
-        tail_side: deg(22.0) * phase(2.1).cos(),
+        tail_lift: deg(14.0),
+        tail_curl_up: deg(-20.0) + deg(4.0) * phase(2.4).sin(),
+        tail_side: side * deg(-22.0),
+        tail_curl_side: side * (deg(-18.0) + deg(14.0) * phase(2.1).cos()),
+        tail_wave: 0.0,
+        shadow_scale: 1.35,
         ..Pose::default()
     }
+}
+
+pub fn fallen(phase: impl Fn(f32) -> f32) -> Pose {
+    fallen_toward(1.0, phase)
 }
 
 /// Cubic-Hermite foot cycle matching official walk & gallop dynamics:
 /// linear stance pull back on ground, asymmetric snappy lift & paw curl during swing,
 /// and subtle inward catwalk placement toward the centerline.
-fn foot_cycle(phase: f32, offset: f32, duty: f32, half_stride: f32, lift_h: f32, base_x: f32, is_run: bool) -> (Vec3, f32) {
+fn foot_cycle(
+    phase: f32,
+    offset: f32,
+    duty: f32,
+    half_stride: f32,
+    lift_h: f32,
+    base_x: f32,
+    is_run: bool,
+) -> (Vec3, f32) {
     let q = (phase - offset).rem_euclid(1.0);
     if q < duty {
         let u = q / duty;
@@ -446,17 +446,10 @@ pub fn walk(phase: f32, stride_scale: f32) -> Pose {
     p.pelvis_roll = deg(6.0) * (w - 0.31).cos();
     p.chest = vec3(1.4 * (w - 0.56).cos(), 29.0 + 1.3 * (2.0 * w - 1.12).cos(), 14.0);
     p.chest_roll = deg(5.0) * (w - 0.56).cos();
-    p.head = vec3(
-        0.4 * (w - 0.6).cos(),
-        52.0 + 1.2 * (2.0 * w - 1.28).cos(),
-        24.5 + 0.8 * (2.0 * w - 0.3).cos(),
-    );
+    p.head = vec3(0.4 * (w - 0.6).cos(), 52.0 + 1.2 * (2.0 * w - 1.28).cos(), 24.5 + 0.8 * (2.0 * w - 0.3).cos());
     p.head_pitch = deg(3.0) + deg(2.2) * (2.0 * w - 0.2).cos();
     p.head_roll = -deg(2.0) * (w - 0.6).cos();
-    p.ear_pitch = [
-        deg(3.0) + deg(2.5) * (2.0 * w - 1.4).cos(),
-        deg(3.0) + deg(2.5) * (2.0 * w - 1.6).cos(),
-    ];
+    p.ear_pitch = [deg(3.0) + deg(2.5) * (2.0 * w - 1.4).cos(), deg(3.0) + deg(2.5) * (2.0 * w - 1.6).cos()];
     p.tail_lift = deg(48.0) + deg(4.0) * (2.0 * w - 1.5).cos();
     p.tail_curl_up = deg(62.0) + deg(9.0) * (2.0 * w - 2.0).cos();
     p.tail_side = deg(12.0) * (w - 1.0).cos();
@@ -484,21 +477,9 @@ pub fn gallop(phase: f32, stride_scale: f32) -> Pose {
     let mut p = stand();
     let w = phase * TAU;
     let air = 0.5 + 0.5 * (2.0 * w - 0.74).cos();
-    p.pelvis = vec3(
-        0.0,
-        26.0 + 4.0 * air + 4.5 * (w - 0.86).cos(),
-        -16.0 - 4.5 * (w - 0.36).cos(),
-    );
-    p.chest = vec3(
-        0.0,
-        27.0 + 4.0 * air + 4.0 * (w - 0.30).cos(),
-        14.0 + 5.0 * (w - 0.36).cos(),
-    );
-    p.head = vec3(
-        0.0,
-        47.0 + 4.0 * air + 2.6 * (w - 0.36).cos(),
-        27.0 + 5.0 * (w - 0.36).cos(),
-    );
+    p.pelvis = vec3(0.0, 26.0 + 4.0 * air + 4.5 * (w - 0.86).cos(), -16.0 - 4.5 * (w - 0.36).cos());
+    p.chest = vec3(0.0, 27.0 + 4.0 * air + 4.0 * (w - 0.30).cos(), 14.0 + 5.0 * (w - 0.36).cos());
+    p.head = vec3(0.0, 47.0 + 4.0 * air + 2.6 * (w - 0.36).cos(), 27.0 + 5.0 * (w - 0.36).cos());
     p.head_pitch = deg(7.0) - deg(6.0) * (w - 0.42).cos();
     p.ear_pitch = [deg(18.0) + deg(7.0) * (w - 0.62).cos(); 2];
     p.ear_splay = [deg(6.0); 2];
@@ -613,22 +594,119 @@ pub fn paw_slap(mask: u8, u: f32, target: Vec3) -> Pose {
 
     if both {
         // Two-paw pounce: quick crouch (0.07) -> high rear (0.27) -> slam onto dot (0.40)!
-        p.pelvis.y = hermite(&[(0.0, 28.0, false), (0.09, 21.0, false), (0.27, 23.0, false), (0.40, 24.0, true), (0.58, 24.5, false), (1.0, 28.0, false)], t);
-        p.pelvis.z = hermite(&[(0.0, -16.5, false), (0.27, -20.0, false), (0.40, -12.0, true), (0.58, -12.5, false), (1.0, -16.5, false)], t);
-        p.chest.y = hermite(&[(0.0, 29.5, false), (0.09, 25.0, false), (0.27, 42.0, false), (0.40, 19.5, true), (0.58, 19.0, false), (0.78, 27.5, false), (1.0, 29.5, false)], t);
-        p.chest.z = hermite(&[(0.0, 14.0, false), (0.27, 5.0, false), (0.40, 20.0, true), (0.58, 19.5, false), (1.0, 14.0, false)], t);
-        p.head.y = hermite(&[(0.0, 53.0, false), (0.09, 47.0, false), (0.27, 63.0, false), (0.40, 38.0, true), (0.58, 37.5, false), (0.78, 50.0, false), (1.0, 53.0, false)], t);
-        p.head.z = hermite(&[(0.0, 23.0, false), (0.27, 13.0, false), (0.40, 28.0, true), (0.58, 27.5, false), (1.0, 23.0, false)], t);
-        p.head_pitch = hermite(&[(0.0, 0.0, false), (0.27, deg(-12.0), false), (0.40, deg(18.0), true), (0.58, deg(18.0), false), (1.0, 0.0, false)], t);
+        p.pelvis.y = hermite(
+            &[
+                (0.0, 28.0, false),
+                (0.09, 21.0, false),
+                (0.27, 23.0, false),
+                (0.40, 24.0, true),
+                (0.58, 24.5, false),
+                (1.0, 28.0, false),
+            ],
+            t,
+        );
+        p.pelvis.z = hermite(
+            &[
+                (0.0, -16.5, false),
+                (0.27, -20.0, false),
+                (0.40, -12.0, true),
+                (0.58, -12.5, false),
+                (1.0, -16.5, false),
+            ],
+            t,
+        );
+        p.chest.y = hermite(
+            &[
+                (0.0, 29.5, false),
+                (0.09, 25.0, false),
+                (0.27, 42.0, false),
+                (0.40, 19.5, true),
+                (0.58, 19.0, false),
+                (0.78, 27.5, false),
+                (1.0, 29.5, false),
+            ],
+            t,
+        );
+        p.chest.z = hermite(
+            &[(0.0, 14.0, false), (0.27, 5.0, false), (0.40, 20.0, true), (0.58, 19.5, false), (1.0, 14.0, false)],
+            t,
+        );
+        p.head.y = hermite(
+            &[
+                (0.0, 53.0, false),
+                (0.09, 47.0, false),
+                (0.27, 63.0, false),
+                (0.40, 38.0, true),
+                (0.58, 37.5, false),
+                (0.78, 50.0, false),
+                (1.0, 53.0, false),
+            ],
+            t,
+        );
+        p.head.z = hermite(
+            &[(0.0, 23.0, false), (0.27, 13.0, false), (0.40, 28.0, true), (0.58, 27.5, false), (1.0, 23.0, false)],
+            t,
+        );
+        p.head_pitch = hermite(
+            &[
+                (0.0, 0.0, false),
+                (0.27, deg(-12.0), false),
+                (0.40, deg(18.0), true),
+                (0.58, deg(18.0), false),
+                (1.0, 0.0, false),
+            ],
+            t,
+        );
         p.eye_open = hermite(&[(0.0, 1.0, false), (0.27, 1.14, false), (0.40, 0.96, true), (1.0, 1.0, false)], t);
-        p.squash = hermite(&[(0.0, 1.0, false), (0.09, 0.94, false), (0.27, 1.08, false), (0.40, 0.89, true), (0.58, 0.93, false), (1.0, 1.0, false)], t);
+        p.squash = hermite(
+            &[
+                (0.0, 1.0, false),
+                (0.09, 0.94, false),
+                (0.27, 1.08, false),
+                (0.40, 0.89, true),
+                (0.58, 0.93, false),
+                (1.0, 1.0, false),
+            ],
+            t,
+        );
         p.look = vec2(0.0, -0.35);
 
         for (i, sx) in [(0usize, 1.0f32), (1, -1.0)] {
             let hit_x = aim.x + sx * 6.0;
-            p.paws[i].x = hermite(&[(0.0, sx * 10.0, false), (0.27, sx * 18.0, false), (0.40, hit_x, true), (0.58, hit_x, false), (0.80, sx * 9.5, false), (1.0, sx * 10.0, false)], t);
-            p.paws[i].y = hermite(&[(0.0, 0.0, false), (0.09, 2.0, false), (0.27, 50.0, false), (0.40, 0.0, true), (0.58, 0.0, false), (0.78, 5.0, false), (1.0, 0.0, false)], t);
-            p.paws[i].z = hermite(&[(0.0, 17.0, false), (0.27, 16.0, false), (0.40, aim.z, true), (0.58, aim.z, false), (0.80, 21.0, false), (1.0, 17.0, false)], t);
+            p.paws[i].x = hermite(
+                &[
+                    (0.0, sx * 10.0, false),
+                    (0.27, sx * 18.0, false),
+                    (0.40, hit_x, true),
+                    (0.58, hit_x, false),
+                    (0.80, sx * 9.5, false),
+                    (1.0, sx * 10.0, false),
+                ],
+                t,
+            );
+            p.paws[i].y = hermite(
+                &[
+                    (0.0, 0.0, false),
+                    (0.09, 2.0, false),
+                    (0.27, 50.0, false),
+                    (0.40, 0.0, true),
+                    (0.58, 0.0, false),
+                    (0.78, 5.0, false),
+                    (1.0, 0.0, false),
+                ],
+                t,
+            );
+            p.paws[i].z = hermite(
+                &[
+                    (0.0, 17.0, false),
+                    (0.27, 16.0, false),
+                    (0.40, aim.z, true),
+                    (0.58, aim.z, false),
+                    (0.80, 21.0, false),
+                    (1.0, 17.0, false),
+                ],
+                t,
+            );
             p.paw_curl[i] = hermite(&[(0.0, 0.0, false), (0.27, 0.35, false), (0.40, 0.0, true), (1.0, 0.0, false)], t);
         }
     } else {
@@ -638,42 +716,215 @@ pub fn paw_slap(mask: u8, u: f32, target: Vec3) -> Pose {
         let sx = if idx == 0 { 1.0f32 } else { -1.0 };
 
         let twist = hermite(
-            &[(0.0, 0.0, false), (0.24, deg(24.0) * sx, false), (0.40, deg(-6.0) * sx, true), (0.55, deg(-8.0) * sx, false), (0.76, deg(-2.0) * sx, false), (1.0, 0.0, false)],
+            &[
+                (0.0, 0.0, false),
+                (0.24, deg(24.0) * sx, false),
+                (0.40, deg(-6.0) * sx, true),
+                (0.55, deg(-8.0) * sx, false),
+                (0.76, deg(-2.0) * sx, false),
+                (1.0, 0.0, false),
+            ],
             t,
         );
         p.root_yaw = twist;
-        p.pelvis.y = hermite(&[(0.0, 28.0, false), (0.24, 21.0, false), (0.40, 25.5, true), (0.55, 25.0, false), (0.76, 27.5, false), (1.0, 28.0, false)], t);
-        p.pelvis.z = hermite(&[(0.0, -16.5, false), (0.24, -19.0, false), (0.40, -13.0, true), (0.55, -13.5, false), (0.76, -16.0, false), (1.0, -16.5, false)], t);
+        p.pelvis.y = hermite(
+            &[
+                (0.0, 28.0, false),
+                (0.24, 21.0, false),
+                (0.40, 25.5, true),
+                (0.55, 25.0, false),
+                (0.76, 27.5, false),
+                (1.0, 28.0, false),
+            ],
+            t,
+        );
+        p.pelvis.z = hermite(
+            &[
+                (0.0, -16.5, false),
+                (0.24, -19.0, false),
+                (0.40, -13.0, true),
+                (0.55, -13.5, false),
+                (0.76, -16.0, false),
+                (1.0, -16.5, false),
+            ],
+            t,
+        );
 
-        p.chest.x = hermite(&[(0.0, 0.0, false), (0.24, -4.0 * sx, false), (0.40, 2.5 * sx + aim.x * 0.2, true), (0.55, 2.0 * sx + aim.x * 0.18, false), (0.76, 0.4 * sx, false), (1.0, 0.0, false)], t);
-        p.chest.y = hermite(&[(0.0, 29.5, false), (0.24, 36.5, false), (0.40, 20.5, true), (0.55, 19.6, false), (0.76, 27.5, false), (1.0, 29.5, false)], t);
-        p.chest.z = hermite(&[(0.0, 14.0, false), (0.24, 7.0, false), (0.40, 18.5, true), (0.55, 18.0, false), (0.76, 15.0, false), (1.0, 14.0, false)], t);
-        p.chest_roll = hermite(&[(0.0, 0.0, false), (0.24, deg(10.0) * sx, false), (0.40, deg(-7.0) * sx, true), (0.55, deg(-6.0) * sx, false), (1.0, 0.0, false)], t);
+        p.chest.x = hermite(
+            &[
+                (0.0, 0.0, false),
+                (0.24, -4.0 * sx, false),
+                (0.40, 2.5 * sx + aim.x * 0.2, true),
+                (0.55, 2.0 * sx + aim.x * 0.18, false),
+                (0.76, 0.4 * sx, false),
+                (1.0, 0.0, false),
+            ],
+            t,
+        );
+        p.chest.y = hermite(
+            &[
+                (0.0, 29.5, false),
+                (0.24, 36.5, false),
+                (0.40, 20.5, true),
+                (0.55, 19.6, false),
+                (0.76, 27.5, false),
+                (1.0, 29.5, false),
+            ],
+            t,
+        );
+        p.chest.z = hermite(
+            &[
+                (0.0, 14.0, false),
+                (0.24, 7.0, false),
+                (0.40, 18.5, true),
+                (0.55, 18.0, false),
+                (0.76, 15.0, false),
+                (1.0, 14.0, false),
+            ],
+            t,
+        );
+        p.chest_roll = hermite(
+            &[
+                (0.0, 0.0, false),
+                (0.24, deg(10.0) * sx, false),
+                (0.40, deg(-7.0) * sx, true),
+                (0.55, deg(-6.0) * sx, false),
+                (1.0, 0.0, false),
+            ],
+            t,
+        );
 
-        p.head.x = hermite(&[(0.0, 0.0, false), (0.24, -9.0 * sx, false), (0.40, 3.0 * sx + aim.x * 0.15, true), (0.55, 2.5 * sx + aim.x * 0.15, false), (0.76, 0.5 * sx, false), (1.0, 0.0, false)], t);
-        p.head.y = hermite(&[(0.0, 53.0, false), (0.24, 57.5, false), (0.40, 39.0, true), (0.55, 38.0, false), (0.76, 50.0, false), (1.0, 53.0, false)], t);
-        p.head.z = hermite(&[(0.0, 23.0, false), (0.24, 14.0, false), (0.40, 26.0, true), (0.55, 25.5, false), (0.76, 23.5, false), (1.0, 23.0, false)], t);
-        p.head_pitch = hermite(&[(0.0, 0.0, false), (0.24, deg(-8.0), false), (0.40, deg(16.0), true), (0.55, deg(18.0), false), (0.76, deg(4.0), false), (1.0, 0.0, false)], t);
-        p.head_roll = hermite(&[(0.0, 0.0, false), (0.24, deg(-16.0) * sx, false), (0.40, deg(6.0) * sx, true), (0.55, deg(5.0) * sx, false), (1.0, 0.0, false)], t);
+        p.head.x = hermite(
+            &[
+                (0.0, 0.0, false),
+                (0.24, -9.0 * sx, false),
+                (0.40, 3.0 * sx + aim.x * 0.15, true),
+                (0.55, 2.5 * sx + aim.x * 0.15, false),
+                (0.76, 0.5 * sx, false),
+                (1.0, 0.0, false),
+            ],
+            t,
+        );
+        p.head.y = hermite(
+            &[
+                (0.0, 53.0, false),
+                (0.24, 57.5, false),
+                (0.40, 39.0, true),
+                (0.55, 38.0, false),
+                (0.76, 50.0, false),
+                (1.0, 53.0, false),
+            ],
+            t,
+        );
+        p.head.z = hermite(
+            &[
+                (0.0, 23.0, false),
+                (0.24, 14.0, false),
+                (0.40, 26.0, true),
+                (0.55, 25.5, false),
+                (0.76, 23.5, false),
+                (1.0, 23.0, false),
+            ],
+            t,
+        );
+        p.head_pitch = hermite(
+            &[
+                (0.0, 0.0, false),
+                (0.24, deg(-8.0), false),
+                (0.40, deg(16.0), true),
+                (0.55, deg(18.0), false),
+                (0.76, deg(4.0), false),
+                (1.0, 0.0, false),
+            ],
+            t,
+        );
+        p.head_roll = hermite(
+            &[
+                (0.0, 0.0, false),
+                (0.24, deg(-16.0) * sx, false),
+                (0.40, deg(6.0) * sx, true),
+                (0.55, deg(5.0) * sx, false),
+                (1.0, 0.0, false),
+            ],
+            t,
+        );
         p.head_yaw = -twist * 0.72;
         p.look = vec2((-twist * 1.1).clamp(-0.8, 0.8), -0.35);
-        p.squash = hermite(&[(0.0, 1.0, false), (0.24, 1.04, false), (0.40, 0.91, true), (0.55, 0.94, false), (0.76, 1.01, false), (1.0, 1.0, false)], t);
+        p.squash = hermite(
+            &[
+                (0.0, 1.0, false),
+                (0.24, 1.04, false),
+                (0.40, 0.91, true),
+                (0.55, 0.94, false),
+                (0.76, 1.01, false),
+                (1.0, 1.0, false),
+            ],
+            t,
+        );
 
-        p.paws[idx].x = hermite(&[(0.0, 10.0 * sx, false), (0.24, 25.0 * sx, false), (0.40, aim.x, true), (0.55, aim.x, false), (0.76, 8.5 * sx, false), (1.0, 10.0 * sx, false)], t);
-        p.paws[idx].y = hermite(&[(0.0, 0.0, false), (0.24, 46.0, false), (0.40, 0.0, true), (0.55, 0.0, false), (0.76, 6.0, false), (1.0, 0.0, false)], t);
-        p.paws[idx].z = hermite(&[(0.0, 17.0, false), (0.24, 19.0, false), (0.40, aim.z, true), (0.55, aim.z, false), (0.76, 22.0, false), (1.0, 17.0, false)], t);
+        p.paws[idx].x = hermite(
+            &[
+                (0.0, 10.0 * sx, false),
+                (0.24, 25.0 * sx, false),
+                (0.40, aim.x, true),
+                (0.55, aim.x, false),
+                (0.76, 8.5 * sx, false),
+                (1.0, 10.0 * sx, false),
+            ],
+            t,
+        );
+        p.paws[idx].y = hermite(
+            &[(0.0, 0.0, false), (0.24, 46.0, false), (0.40, 0.0, true), (0.55, 0.0, false), (1.0, 0.0, false)],
+            t,
+        );
+        p.paws[idx].z = hermite(
+            &[
+                (0.0, 17.0, false),
+                (0.24, 19.0, false),
+                (0.40, aim.z, true),
+                (0.55, aim.z, false),
+                (0.76, 22.0, false),
+                (1.0, 17.0, false),
+            ],
+            t,
+        );
         p.paw_curl[idx] = hermite(&[(0.0, 0.0, false), (0.24, 0.25, false), (0.40, 0.0, true), (1.0, 0.0, false)], t);
 
         // Counter-whip tail!
-        p.tail_side = hermite(&[(0.0, 0.0, false), (0.24, deg(-12.0) * sx, false), (0.40, deg(8.0) * sx, true), (1.0, 0.0, false)], t_tail);
-        p.tail_curl_side = hermite(&[(0.0, 0.0, false), (0.24, deg(-26.0) * sx, false), (0.40, deg(14.0) * sx, true), (1.0, 0.0, false)], t_tail);
+        p.tail_side = hermite(
+            &[(0.0, 0.0, false), (0.24, deg(-12.0) * sx, false), (0.40, deg(8.0) * sx, true), (1.0, 0.0, false)],
+            t_tail,
+        );
+        p.tail_curl_side = hermite(
+            &[(0.0, 0.0, false), (0.24, deg(-26.0) * sx, false), (0.40, deg(14.0) * sx, true), (1.0, 0.0, false)],
+            t_tail,
+        );
     }
 
     // Phase-lagged aggressive ear pin & tail pop at impact!
-    let ep = hermite(&[(0.0, 0.0, false), (0.24, deg(4.0), false), (0.40, deg(26.0), true), (0.55, deg(22.0), false), (0.80, deg(4.0), false), (1.0, 0.0, false)], t_ear);
+    let ep = hermite(
+        &[
+            (0.0, 0.0, false),
+            (0.24, deg(4.0), false),
+            (0.40, deg(26.0), true),
+            (0.55, deg(22.0), false),
+            (0.80, deg(4.0), false),
+            (1.0, 0.0, false),
+        ],
+        t_ear,
+    );
     let es = hermite(&[(0.0, 0.0, false), (0.40, deg(8.0), true), (0.60, deg(6.0), false), (1.0, 0.0, false)], t_ear);
     p.ear_pitch = [ep, ep];
     p.ear_splay = [es, es];
-    p.tail_lift = hermite(&[(0.0, deg(50.0), false), (0.24, deg(38.0), false), (0.40, deg(64.0), true), (0.62, deg(58.0), false), (1.0, deg(50.0), false)], t_tail);
+    p.tail_lift = hermite(
+        &[
+            (0.0, deg(50.0), false),
+            (0.24, deg(38.0), false),
+            (0.40, deg(64.0), true),
+            (0.62, deg(58.0), false),
+            (1.0, deg(50.0), false),
+        ],
+        t_tail,
+    );
     p
 }
